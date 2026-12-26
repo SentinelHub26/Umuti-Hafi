@@ -19,7 +19,7 @@ const TABS = {
   Reglages: ['cle', 'valeur']
 };
 // Pièces demandées, séparées par | ; une étoile finale = obligatoire. Modifiable dans Réglages.
-const DEFAUTS = { tarif: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: "Accord d'ouverture du Ministre de la Santé Publique valide*|Acte d'engagement du Promoteur*|Acte d'engagement du pharmacien responsable ou du responsable technique*|Autorisation d'exercer du pharmacien responsable*|Inscription à l'Ordre National des Pharmaciens du Burundi*|La copie du Numéro d'immatriculation Fiscale (NIF) de la pharmacie*" };
+const DEFAUTS = { tarif: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: "La copie de l'accord d'ouverture du Ministre de la Santé Publique valide*|La copie de l'acte d'engagement du Promoteur*|La copie de l'acte d'engagement du pharmacien responsable ou du responsable technique*|La copie de l'autorisation d'exercer du pharmacien responsable*|La copie de l'inscription à l'Ordre National des Pharmaciens du Burundi*|La copie du Numéro d'immatriculation Fiscale (NIF) de la pharmacie*" };
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
 const JOUR = 864e5, HEURE = 36e5;
 const props = () => PropertiesService.getScriptProperties();
