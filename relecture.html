@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Relecture des traductions</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#071a13);--ink:light-dark(#0c231a,#eaf6ef);--soft:light-dark(#4b6358,#a5bfb2);--line:light-dark(#c9d8cf,#2c4d42);--tint:light-dark(#e7f5ec,#0f2c21);--g:light-dark(#00704a,#3ecf8e);--on:light-dark(#fff,#04140d)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}main{max-width:960px;margin:auto;padding:24px 16px 120px}h1{font-size:30px;line-height:1.1;margin:0 0 8px}p{margin:0 0 12px}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px}textarea{width:100%;resize:vertical}button{font-weight:600;cursor:pointer}.p{background:var(--g);color:var(--on);border:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-block:16px}.bar input{flex:1 1 200px}article{border-top:1px solid var(--line);padding-block:14px;display:grid;gap:8px 20px;grid-template-columns:1fr 1fr}@media(max-width:640px){article{grid-template-columns:1fr}}article p{margin:0}small{color:var(--soft)}.mod textarea{border:2px solid var(--g);background:var(--tint)}
+#pied{position:fixed;inset:auto 0 0;background:var(--tint);border-top:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}:focus-visible{outline:3px solid #ffd23f}
+</style></head><body><main><h1>Relecture des traductions</h1>
+<p>Corrigez directement le texte. Vos corrections sont gardées dans ce navigateur. À la fin, touchez « Copier mes corrections » et envoyez-les.</p>
+<p><small>Gardez {0}, {1}… tels quels : ils sont remplacés par un nombre, une date ou un nom.</small></p>
+<div class="bar"><select id="l" aria-label="Langue"><option value="3">Kirundi</option><option value="2">Kiswahili</option><option value="1">English</option></select><input id="q" type="search" placeholder="Chercher un texte" aria-label="Chercher un texte"></div><div id="liste"></div></main>
+<div id="pied"><span id="n"></span><button class="p" id="copie">Copier mes corrections</button></div>
+<script src="langues.js"></script><script>
+{
+const $=i=>document.getElementById(i),N={1:'English',2:'Kiswahili',3:'Kirundi'};let C={};try{C=JSON.parse(localStorage.getItem('uh.relecture'))||{}}catch{}
+const compte=()=>$('n').textContent=Object.keys(C).length+' correction(s)';
+function dessine(){const l=$('l').value,q=$('q').value.toLowerCase();$('liste').replaceChildren(...LANGUES.filter(r=>r[l]&&(!q||(r[0]+r[l]).toLowerCase().includes(q))).map(r=>{const k=l+'|'+r[0],a=document.createElement('article'),g=document.createElement('p'),d=document.createElement('div'),t=document.createElement('textarea');g.textContent=r[0];g.lang='fr';t.value=C[k]??r[l];t.rows=Math.max(1,Math.ceil(t.value.length/42));t.setAttribute('aria-label',N[l]+' : '+r[0]);a.className=k in C?'mod':'';t.oninput=()=>{if(t.value.trim()&&t.value!==r[l])C[k]=t.value;else delete C[k];a.className=k in C?'mod':'';try{localStorage.setItem('uh.relecture',JSON.stringify(C))}catch{}compte()};d.append(t);a.append(g,d);return a}))}
+$('l').onchange=$('q').oninput=dessine;
+$('copie').onclick=async()=>{const x=Object.entries(C).map(([k,v])=>{const i=k.indexOf('|');return N[k.slice(0,i)]+' | '+k.slice(i+1)+' | '+v}).join('\n');if(!x)return $('n').textContent='Aucune correction pour le moment';try{await navigator.clipboard.writeText(x);$('n').textContent='Corrections copiées'}catch{$('n').textContent='Copie impossible dans ce navigateur'}};
+dessine();compte();
+}
+</script></body></html>

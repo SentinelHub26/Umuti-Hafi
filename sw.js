@@ -1,7 +1,7 @@
 // Réseau d'abord, copie locale si la connexion manque.
 const PREFIX = 'umuti-hafi-';
-const CACHE = PREFIX + 'v8';
-const FILES = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = PREFIX + 'v9';
+const FILES = ['./', 'index.html', 'config.js', 'langues.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

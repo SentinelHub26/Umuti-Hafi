@@ -18,3 +18,7 @@ Ne jamais écrire de code d'accès dans ce dépôt : il est public.
 ## Conformité
 
 Aucune pharmacie n'accède à la plateforme sans pièces obligatoires déclarées conformes par l'administrateur. Le script le vérifie lui-même. Les pièces vont dans un dossier Google Drive privé, les décisions dans l'onglet `Journal`.
+
+## Langues
+
+Français, anglais, swahili et kirundi : textes dans `langues.js`, relecture dans `relecture.html`. Un nouveau texte s'ajoute dans les quatre langues. L'administration existe en français et en anglais.
