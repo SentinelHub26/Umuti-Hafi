@@ -201,6 +201,7 @@ const LANGUES = [
 ["Cette pièce est déjà déclarée conforme.","This document has already been approved.","Hati hii tayari imeidhinishwa.","Iki cangombwa caramaze kwemezwa."],
 ["Ce numéro ne peut pas être modifié.","This number cannot be changed.","Namba hii haiwezi kubadilishwa.","Iyi nomero ntishobora guhindurwa."],
 // Attente et suppression
+["Version du script : {0}","Script version: {0}","Toleo la hati ya programu: {0}","Verisiyo ya porogarama: {0}"],
 ["Supprimer tout mon stock","Delete all my stock","Futa akiba yangu yote","Futa imiti mfise yose"],
 ["Supprimer tout mon stock ?","Delete all my stock?","Ufute akiba yako yote?","Woba ushaka gufuta imiti ufise yose?"],
 ["Produits à supprimer :","Products to delete:","Dawa zitakazofutwa:","Imiti igiye gufutwa:"],
