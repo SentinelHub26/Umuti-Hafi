@@ -19,7 +19,7 @@ const TABS = {
   Reglages: ['cle', 'valeur']
 };
 // Pièces demandées, séparées par | ; une étoile finale = obligatoire. Modifiable dans Réglages.
-const DEFAUTS = { tarif: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: 'Autorisation du ministère de la Santé publique*|Diplôme ou inscription du pharmacien responsable*|Registre de commerce ou NIF' };
+const DEFAUTS = { tarif: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: "Accord d'ouverture du Ministre de la Santé Publique valide*|Acte d'engagement du Promoteur*|Acte d'engagement du pharmacien responsable ou du responsable technique*|Autorisation d'exercer du pharmacien responsable*|Inscription à l'Ordre National des Pharmaciens du Burundi*|La copie du Numéro d'immatriculation Fiscale (NIF) de la pharmacie*" };
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
 const JOUR = 864e5, HEURE = 36e5;
 const props = () => PropertiesService.getScriptProperties();
@@ -193,7 +193,7 @@ const PUBLIC = {
   besoin(d) { frein_('bes', 20); const n = t_(d.n, 80), B = lis_('Besoins'); if (n.length < 3) stop_('Nom trop court.'); if (B.length < 500 && !B.some(b => plat_(b.nom) === plat_(n))) ecris_('Besoins', { id: id_(), nom: n, date: new Date() }); },
   inscrire(d) {
     frein_('ins', 10); const o = { nom: t_(d.n, 80), quartier: t_(d.q, 60), autorisation: t_(d.auth, 60), pharmacien: t_(d.phn, 80), email: mel_(d.email) };
-    if (!o.nom || !o.quartier || !o.autorisation || !o.pharmacien) stop_('Nom, quartier, numéro d’enregistrement et pharmacien responsable sont requis.');
+    if (!o.nom || !o.quartier || !o.autorisation || !o.pharmacien) stop_('Nom, quartier, numéro d’enregistrement et responsable sont requis.');
     const P = lis_('Pharmacies'); if (P.filter(p => p.statut === 'attente').length >= 40) stop_('Inscriptions momentanément fermées.');
     if (P.some(p => plat_(p.autorisation) === plat_(o.autorisation))) stop_('Une pharmacie est déjà inscrite avec ce numéro. Contactez l’administrateur.');
     const c = code_(12), h = hash_(c);
