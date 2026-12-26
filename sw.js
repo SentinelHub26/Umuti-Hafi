@@ -1,6 +1,6 @@
 // Réseau d'abord, copie locale si la connexion manque.
 const PREFIX = 'umuti-hafi-';
-const CACHE = PREFIX + 'v1';
+const CACHE = PREFIX + 'v2';
 const FILES = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
