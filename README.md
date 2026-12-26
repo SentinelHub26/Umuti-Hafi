@@ -22,3 +22,11 @@ Aucune pharmacie n'accède à la plateforme sans pièces obligatoires déclarée
 ## Langues
 
 Français, anglais, swahili et kirundi : textes dans `langues.js`, relecture dans `relecture.html`. Un nouveau texte s'ajoute dans les quatre langues. L'administration existe en français et en anglais.
+
+## Formulaire des produits (version 10)
+
+`formulaire-produits.xlsx` contient : nom commercial, DCI, forme, dosage, taille du conditionnement primaire, numéro de lot, date d’expiration, disponibilité. La pharmacie l’importe depuis « Espace pro > Stock », l’administrateur depuis « Espace pro > Catalogue ». Un produit inconnu du catalogue attend la validation de l’administrateur. Les lots ne sont jamais envoyés au public.
+
+Cette version demande `script/Code.gs` à jour : Déployer > Gérer les déploiements > crayon > Nouvelle version.
+
+JSZip 3.10.1 (licence MIT) lit et écrit les fichiers Excel.

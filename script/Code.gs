@@ -10,8 +10,8 @@ const TABS = {
   Documents: ['id', 'pharmacie', 'piece', 'fichier', 'nom', 'type', 'date', 'statut', 'motif'],
   Tendances: ['mois', 'donnees'],
   Journal: ['date', 'action', 'pharmacie', 'detail'],
-  Stock: ['pharmacie', 'donnees', 'maj'],
-  Produits: ['id', 'nom', 'marques', 'ordonnance'],
+  Stock: ['pharmacie', 'donnees', 'maj', 'suite2', 'suite3', 'suite4'],
+  Produits: ['id', 'nom', 'marques', 'ordonnance', 'nom_commercial', 'dci', 'forme', 'dosage', 'conditionnement', 'statut', 'source', 'ajoute_le'],
   Demandes: ['id', 'numero', 'pharmacie', 'produits', 'envoyee', 'reponses', 'mot', 'repondue'],
   Signalements: ['id', 'pharmacie', 'produit', 'date'],
   Besoins: ['id', 'nom', 'date'],
@@ -71,7 +71,7 @@ function doPost(e) {
     return json_({ ok: false, err: x.public ? x.message : 'Erreur du service. Réessayez.', session: !!x.session });
   } finally { if (lock) lock.releaseLock(); }
 }
-const LECTURE = ['accueil', 'chercher', 'suivi', 'login', 'moi', 'admin', 'annuaire', 'document'];
+const LECTURE = ['accueil', 'chercher', 'suivi', 'login', 'moi', 'admin', 'annuaire', 'document', 'lot'];
 
 /* ---------- Outils ---------- */
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -131,23 +131,42 @@ const note_ = (action, p, detail) => ecris_('Journal', { date: new Date(), actio
 function mail_(a, sujet, texte) { try { if (a && MailApp.getRemainingDailyQuota() > 5) MailApp.sendEmail(a, sujet, texte + '\n\nMessage automatique.'); } catch (e) { console.error(e); } }
 const nb_ = v => v === '' ? null : Number(v);
 const fiche_ = p => ({ id: p.id, n: String(p.nom), q: String(p.quartier), tel: String(p.telephone), wa: String(p.whatsapp), ad: String(p.adresse), ct: String(p.contact), o: nb_(p.ouvre), c: nb_(p.ferme), g: Number(p.garde) || 0, lat: nb_(p.lat), lng: nb_(p.lng), j: String(p.jours || '1234567'), fx: jour_(p.ferme_jusqu), gf: jour_(p.garde_fin), ve: jour_(p.valide_le) });
-const produits_ = () => lis_('Produits').map(p => ({ id: p.id, n: String(p.nom), a: String(p.marques), rx: Number(p.ordonnance) || 0 }));
+const pub_ = p => { const o = { id: p.id, n: String(p.nom), a: String(p.marques), rx: Number(p.ordonnance) || 0 }; if (p.nom_commercial) Object.assign(o, { c: String(p.nom_commercial), d: String(p.dci), f: String(p.forme), s: String(p.dosage), k: String(p.conditionnement) }); return o; };
+/* Catalogue public : les produits en attente de validation n'y figurent pas. */
+const produits_ = () => lis_('Produits').filter(p => p.statut !== 'attente').map(pub_);
 const vcat_ = () => props().getProperty('VCAT') || '0';
 const catalogueChange_ = () => props().setProperty('VCAT', String(Date.now()));
-/* Stock d'une pharmacie : {idProduit: [0 ou 1, date en ms]} */
-function stock_(ph) { const l = lis_('Stock').find(s => s.pharmacie === ph); return { l: l, d: l ? JSON.parse(l.donnees || '{}') : {} }; }
+/* Stock d'une pharmacie : {idProduit: [0 ou 1, date en ms, [[lot, 'AAAA-MM-JJ'], …]]}, réparti sur quatre cellules si besoin. */
+const lisStock_ = l => l ? JSON.parse([l.donnees, l.suite2, l.suite3, l.suite4].join('') || '{}') : {};
+function stock_(ph) { const l = lis_('Stock').find(s => s.pharmacie === ph); return { l: l, d: lisStock_(l) }; }
 function majStock_(ph, f) {
-  const s = stock_(ph); f(s.d); const j = JSON.stringify(s.d);
-  if (j.length > 49000) stop_('Stock trop volumineux : retirez des produits.');
-  ecris_('Stock', { _r: s.l && s.l._r, pharmacie: ph, donnees: j, maj: new Date() }); return s.d;
+  const s = stock_(ph); f(s.d); const j = JSON.stringify(s.d), M = 48000, c = k => j.slice(k * M, (k + 1) * M);
+  if (j.length > 4 * M) stop_('Stock trop volumineux : retirez des produits.');
+  ecris_('Stock', { _r: s.l && s.l._r, pharmacie: ph, donnees: c(0), maj: new Date(), suite2: c(1), suite3: c(2), suite4: c(3) }); return s.d;
 }
+/* Un produit n'est disponible que s'il lui reste un lot non périmé (ou aucun lot enregistré). */
+const perime_ = L => !!(L && L.length) && L.every(x => x[1] && x[1] < auj_());
+const dispo_ = x => x[0] && !perime_(x[2]) ? 1 : 0;
+const pose_ = (st, i, v, t) => { st[i] = st[i] && st[i][2] ? [v, t, st[i][2]] : [v, t]; };
+const lots_ = L => (Array.isArray(L) ? L : []).slice(0, 20).map(x => [t_(x[0], 40).replace(/[^\p{L}\p{N} .\/_-]/gu, ''), jour_(x[1])]).filter(x => x[0] || x[1]);
+
+/* Produits décrits par le formulaire : c nom commercial, d DCI, f forme, s dosage, k conditionnement primaire. */
+const LIBRES = ['reactif ou test', 'consommable medical', 'dispositif medical'];
+function fiche5_(r) {
+  const o = { nom_commercial: t_(r.c, 80), dci: t_(r.d, 120), forme: t_(r.f, 60), dosage: t_(r.s, 60), conditionnement: t_(r.k, 80) };
+  if (!o.nom_commercial || !o.forme || !o.conditionnement || (LIBRES.indexOf(plat_(o.forme)) < 0 && (!o.dci || !o.dosage))) return null;
+  o.nom = [o.nom_commercial, o.dosage].filter(Boolean).join(' ') + ', ' + o.forme.toLowerCase() + ', ' + o.conditionnement.toLowerCase(); o.marques = o.dci; return o;
+}
+const cle5_ = o => [o.nom_commercial, o.dci, o.forme, o.dosage, o.conditionnement].map(x => plat_(x).replace(/\s/g, '')).join('|');
+const tous_ = () => lis_('Produits').map(p => Object.assign(pub_(p), { att: p.statut === 'attente' ? 1 : 0, src: String(p.source) }));
+
 const dem_ = d => ({ id: d.id, no: Number(d.numero), ph: d.pharmacie, prs: JSON.parse(d.produits), t: ms_(d.envoyee), rep: d.reponses ? JSON.parse(d.reponses) : null, mot: String(d.mot), tr: ms_(d.repondue) });
 
 /* ---------- Public ---------- */
 const PUBLIC = {
   accueil(d) {
     const P = lis_('Pharmacies').filter(active_), g = reglages_(), v = vcat_();
-    return { v: v, prods: d.v === v ? null : produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
+    return { api: 2, v: v, prods: d.v === v ? null : produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
   },
   annuaire() { return { L: lis_('Pharmacies').filter(active_).map(fiche_) }; },
   /* Compteur anonyme des produits recherchés : [idProduit, trouvé ?] */
@@ -158,12 +177,12 @@ const PUBLIC = {
     const j = JSON.stringify(T); if (j.length < 49000) ecris_('Tendances', { _r: l && l._r, mois: m, donnees: j });
   },
   chercher(d) {
-    const prs = (Array.isArray(d.prs) ? d.prs : []).slice(0, 15).map(String), lim = Date.now() - reglages_().fraicheur * HEURE, S = {};
-    lis_('Stock').forEach(s => S[s.pharmacie] = s.donnees);
+    const prs = (Array.isArray(d.prs) ? d.prs : []).slice(0, 80).map(String), lim = Date.now() - reglages_().fraicheur * HEURE, S = {};
+    const cat = {}; produits_().forEach(p => cat[p.id] = 1); lis_('Stock').forEach(s => S[s.pharmacie] = s);
     let vieux = 0; const res = [];
     lis_('Pharmacies').filter(active_).forEach(p => {
-      const st = JSON.parse(S[p.id] || '{}'), L = {}; let ok = 0, old = 0;
-      prs.forEach(i => { const x = st[i]; if (!x) return; if (x[1] < lim) { if (x[0]) old++; return; } L[i] = x; if (x[0]) ok++; });
+      const st = lisStock_(S[p.id]), L = {}; let ok = 0, old = 0;
+      prs.forEach(i => { const x = st[i]; if (!x || !cat[i]) return; const a = dispo_(x); if (x[1] < lim) { if (a) old++; return; } L[i] = [a, x[1]]; if (a) ok++; });
       if (ok) res.push(Object.assign(fiche_(p), { L: L })); else if (old) vieux++;
     });
     return { res: res, vieux: vieux };
@@ -218,6 +237,7 @@ const PHARMA = {
     if (p.statut === 'attente') return Object.assign(base, C, { stock: {}, dem: [] });
     const m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
     C.tend = Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20);
+    C.prod = tous_().filter(x => x.att && x.src === p.id);
     return Object.assign(base, C, { ph: base.ph, stock: stock_(p.id).d, dem: lis_('Demandes').filter(x => x.pharmacie === p.id && !x.reponses && ms_(x.envoyee) > Date.now() - JOUR).map(dem_), tarif: g.tarif, paiement: g.paiement, attente: lis_('Paiements').some(x => x.pharmacie === p.id && x.statut === 'attente') });
   },
   piece(d, m) {
@@ -232,9 +252,25 @@ const PHARMA = {
     note_('Pièce reçue', p, k); return { docs: docs_(p.id).map(x => { delete x.url; return x; }) };
   },
   stock(d, m) {
-    const cat = {}; produits_().forEach(x => cat[x.id] = 1); const now = Date.now();
-    return { stock: majStock_(m.p.id, s => (Array.isArray(d.L) ? d.L : []).slice(0, 2000).forEach(x => { const i = String(x[0]); if (x[1] === null) delete s[i]; else if (cat[i]) s[i] = [x[1] ? 1 : 0, now]; })) };
+    const cat = {}; tous_().forEach(x => { if (!x.att || x.src === m.p.id) cat[x.id] = 1; }); const now = Date.now();
+    return { stock: majStock_(m.p.id, s => (Array.isArray(d.L) ? d.L : []).slice(0, 2000).forEach(x => { const i = String(x[0]); if (x[1] === null) delete s[i]; else if (cat[i]) { if (x[1] && d.L.length === 1 && s[i] && perime_(s[i][2])) stop_('Tous les lots enregistrés sont périmés. Ajoutez un nouveau lot.'); pose_(s, i, x[1] ? 1 : 0, now); } })) };
   },
+  /* Lignes du formulaire, regroupées par produit : {c, d, f, s, k, dispo, lots: [[lot, date]]} */
+  importer(d, m) {
+    const P = {}, now = Date.now(), neufs = [], pose = []; let refus = 0;
+    lis_('Produits').forEach(p => { if (p.nom_commercial && (p.statut !== 'attente' || p.source === m.p.id)) P[cle5_(p)] = p.id; });
+    const att = lis_('Produits').filter(p => p.statut === 'attente' && p.source === m.p.id).length;
+    (Array.isArray(d.L) ? d.L : []).slice(0, 400).forEach(r => {
+      const o = fiche5_(r); if (!o) { refus++; return; } const k = cle5_(o); let i = P[k];
+      if (!i) { if (att + neufs.length >= 1500) stop_('Trop de produits en attente de validation. Contactez l’administrateur.'); i = P[k] = id_(); neufs.push(Object.assign(o, { id: i, ordonnance: 0, statut: 'attente', source: m.p.id, ajoute_le: new Date() })); }
+      pose.push([i, r.dispo ? 1 : 0, lots_(r.lots)]);
+    });
+    const st = majStock_(m.p.id, s => pose.forEach(x => { s[x[0]] = x[2].length ? [x[1], now, x[2]] : [x[1], now]; }));
+    ajoute_('Produits', neufs); if (neufs.length) note_('Produits proposés', m.p, String(neufs.length));
+    if (neufs.length && !d.suite) mail_(reglages_().email, 'Nouveaux produits à valider', m.p.nom + ' : ' + neufs.length);
+    return { stock: st, nb: pose.length, neufs: neufs.length, refus: refus, prod: tous_().filter(x => x.att && x.src === m.p.id) };
+  },
+  lots(d, m) { const i = String(d.pr), L = lots_(d.lots); return { stock: majStock_(m.p.id, s => { if (!s[i]) stop_('Produit introuvable.'); s[i] = L.length ? [s[i][0], Date.now(), L] : [s[i][0], Date.now()]; }) }; },
   confirmer(d, m) { const now = Date.now(); return { stock: majStock_(m.p.id, s => Object.keys(s).forEach(k => s[k][1] = now)) }; },
   coord(d, m) {
     const p = m.p; Object.assign(p, { telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), quartier: t_(d.q, 60) || p.quartier, ouvre: n_(d.o, 0, 24, 7), ferme: n_(d.c, 0, 24, 20), garde: d.g ? 1 : 0, lat: n_(d.lat, -90, 90, ''), lng: n_(d.lng, -180, 180, ''), email: mel_(d.email), jours: String(d.j || '').replace(/[^1-7]/g, '').slice(0, 7) || '1234567', ferme_jusqu: jour_(d.fx), garde_fin: jour_(d.gf) });
@@ -244,7 +280,7 @@ const PHARMA = {
     const x = lis_('Demandes').find(q => q.id === String(d.id) && q.pharmacie === m.p.id); if (!x) stop_('Le patient a annulé cette demande.'); if (x.reponses) stop_('Demande déjà traitée.');
     const prs = JSON.parse(x.produits), rep = (Array.isArray(d.rep) ? d.rep : []).map(v => v ? 1 : 0); if (rep.length !== prs.length) stop_('Répondez pour chaque produit.');
     Object.assign(x, { reponses: JSON.stringify(rep), mot: t_(d.mot, 120), repondue: new Date() }); ecris_('Demandes', x);
-    const now = Date.now(); return { stock: majStock_(m.p.id, s => prs.forEach((i, k) => { if (rep[k] || s[i]) s[i] = [rep[k], now]; })) };
+    const now = Date.now(); return { stock: majStock_(m.p.id, s => prs.forEach((i, k) => { if (rep[k] || s[i]) pose_(s, i, rep[k], now); })) };
   },
   payer(d, m) {
     const ref = t_(d.ref, 60); if (!ref) stop_('Indiquez la référence du paiement.'); if (lis_('Paiements').some(x => x.pharmacie === m.p.id && x.statut === 'attente')) stop_('Un paiement est déjà en attente.');
@@ -260,7 +296,7 @@ const ADMIN = {
   admin() {
     const D = lis_('Demandes'), DO = {}, m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
     lis_('Documents').forEach(x => { if (x.statut !== 'ancien') (DO[x.pharmacie] = DO[x.pharmacie] || []).push({ id: x.id, k: String(x.piece), nom: String(x.nom), type: String(x.type), t: ms_(x.date), st: x.statut, mo: String(x.motif), url: 'https://drive.google.com/file/d/' + x.fichier + '/view' }); });
-    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), dem: D.length, rep: D.filter(x => x.reponses).length };
+    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), prod: tous_().filter(x => x.att), dem: D.length, rep: D.filter(x => x.reponses).length };
   },
   document(d) {
     const x = lis_('Documents').find(q => q.id === String(d.id)) || stop_('Document introuvable.');
@@ -288,13 +324,40 @@ const ADMIN = {
   supprimer(d) { const p = ph_(d.id); lis_('Documents').filter(x => x.pharmacie === p.id).forEach(x => { try { DriveApp.getFileById(x.fichier).setTrashed(true); } catch (e) { console.error(e); } }); note_('Suppression', p, t_(d.motif, 200)); ['Stock', 'Documents', 'Demandes', 'Signalements', 'Paiements'].forEach(n => efface_(n, lis_(n).filter(x => x.pharmacie === p.id))); efface_('Pharmacies', [p]); },
   paiement(d) { const x = lis_('Paiements').find(q => q.id === String(d.id) && q.statut === 'attente') || stop_('Paiement introuvable.'); if (d.oui) ADMIN.prolonger({ id: x.pharmacie, mois: x.mois }); x.statut = d.oui ? 'confirme' : 'refuse'; ecris_('Paiements', x); },
   produits(d) {
-    const vus = {}; lis_('Produits').forEach(p => vus[plat_(p.nom)] = 1); const L = [];
-    (Array.isArray(d.L) ? d.L : []).slice(0, 3000).forEach(r => { const n = t_(r.n, 140), k = plat_(n); if (n.length < 2 || vus[k]) return; vus[k] = 1; L.push({ id: id_(), nom: n, marques: t_(r.a, 160), ordonnance: r.rx ? 1 : 0 }); });
+    const vus = {}, L = [], now = new Date(); lis_('Produits').forEach(p => { vus[p.nom_commercial ? cle5_(p) : plat_(p.nom)] = 1; });
+    (Array.isArray(d.L) ? d.L : []).slice(0, 3000).forEach(r => {
+      const o = r.c ? fiche5_(r) : { nom: t_(r.n, 140), marques: t_(r.a, 160) }; if (!o || o.nom.length < 2) return; const k = r.c ? cle5_(o) : plat_(o.nom); if (vus[k]) return; vus[k] = 1;
+      L.push(Object.assign(o, { id: id_(), ordonnance: r.rx ? 1 : 0, statut: 'actif', ajoute_le: now }));
+    });
     ajoute_('Produits', L); catalogueChange_(); return { nb: L.length };
   },
-  modifProduit(d) { const p = lis_('Produits').find(x => x.id === String(d.id)) || stop_('Produit introuvable.'); const n = t_(d.n, 140); if (n.length < 2) stop_('Nom trop court.'); Object.assign(p, { nom: n, marques: t_(d.a2, 160), ordonnance: d.rx ? 1 : 0 }); ecris_('Produits', p); catalogueChange_(); },
+  validerProduits(d) {
+    const ids = (Array.isArray(d.ids) ? d.ids : []).map(String), T = lis_('Produits'), K = {}; let n = 0;
+    T.forEach(p => { if (p.statut !== 'attente' && p.nom_commercial) K[cle5_(p)] = p.id; });
+    const fusion = {}, retire = [];
+    T.filter(p => p.statut === 'attente' && ids.indexOf(p.id) >= 0).forEach(p => {
+      n++; const k = cle5_(p); if (K[k]) { (fusion[p.source] = fusion[p.source] || []).push([p.id, K[k]]); retire.push(p); return; }
+      K[k] = p.id; p.statut = 'actif'; if (d.rx) p.ordonnance = 1; ecris_('Produits', p);
+    });
+    /* Même produit proposé par deux pharmacies : le stock de la seconde rejoint le produit déjà validé. */
+    Object.keys(fusion).forEach(ph => majStock_(ph, s => fusion[ph].forEach(x => { if (s[x[0]]) { s[x[1]] = s[x[0]]; delete s[x[0]]; } })));
+    efface_('Produits', retire); catalogueChange_(); return { nb: n };
+  },
+  modifProduit(d) {
+    const p = lis_('Produits').find(x => x.id === String(d.id)) || stop_('Produit introuvable.');
+    if (d.c !== undefined) { const o = fiche5_(d); if (!o) stop_('Remplissez le nom commercial, la DCI, la forme, le dosage et le conditionnement.'); Object.assign(p, o); }
+    else { const n = t_(d.n, 140); if (n.length < 2) stop_('Nom trop court.'); Object.assign(p, { nom: n, marques: t_(d.a2, 160) }); }
+    p.ordonnance = d.rx ? 1 : 0; ecris_('Produits', p); catalogueChange_();
+  },
   supprProduit(d) { efface_('Produits', lis_('Produits').filter(x => x.id === String(d.id))); catalogueChange_(); },
-  signalement(d) { const s = lis_('Signalements').find(x => x.id === String(d.id)); if (!s) return; if (d.rupture) majStock_(s.pharmacie, st => { if (st[s.produit]) st[s.produit] = [0, Date.now()]; }); efface_('Signalements', [s]); },
+  /* Rappel de lot : quelles pharmacies ont déclaré ce numéro ? */
+  lot(d) {
+    const q = plat_(d.n).replace(/\s/g, ''), N = {}, H = {}, R = []; if (q.length < 2) stop_('Indiquez un numéro de lot.');
+    tous_().forEach(p => N[p.id] = p.n); lis_('Pharmacies').forEach(p => H[p.id] = p);
+    lis_('Stock').forEach(l => { const s = lisStock_(l), p = H[l.pharmacie]; if (p) Object.keys(s).forEach(i => (s[i][2] || []).forEach(x => { if (plat_(x[0]).replace(/\s/g, '') === q) R.push({ ph: String(p.nom), tel: String(p.whatsapp || p.telephone), pr: N[i] || '', lot: x[0], exp: x[1] }); })); });
+    return { R: R.slice(0, 200) };
+  },
+  signalement(d) { const s = lis_('Signalements').find(x => x.id === String(d.id)); if (!s) return; if (d.rupture) majStock_(s.pharmacie, st => { if (st[s.produit]) pose_(st, s.produit, 0, Date.now()); }); efface_('Signalements', [s]); },
   classerBesoin(d) { efface_('Besoins', lis_('Besoins').filter(b => b.id === String(d.id))); },
   reglages(d) {
     const o = { tarif: n_(d.tarif, 0, 1e9, 0), paiement: t_(d.paiement, 300), essai: Math.round(n_(d.essai, 1, 365, 90)), fraicheur: Math.round(n_(d.fraicheur, 1, 720, 72)), delai: Math.round(n_(d.delai, 1, 1440, 15)), annonce: t_(d.annonce, 240), email: mel_(d.email), pieces: t_(d.pieces, 900) || DEFAUTS.pieces }, R = lis_('Reglages');
