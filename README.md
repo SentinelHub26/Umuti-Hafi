@@ -34,3 +34,7 @@ JSZip 3.10.1 (licence MIT) lit et écrit les fichiers Excel.
 ## Horaires et services (version 11)
 
 L'inscription demande les horaires jour par jour et les services connexes ; la pharmacie les modifie dans « Espace pro > Coordonnées ». Colonnes ajoutées à la feuille Pharmacies : `horaires`, `services`, `autres_services`. Le script `script/Code.gs` doit être à jour.
+
+## Examen des inscriptions (version 12)
+
+L'administrateur déclare chaque élément (numéro au registre et pièces) « Conforme » ou « À refaire » ; la décision masque les autres choix. Dès qu'il y a un manquement, la seule issue est de retourner la demande ; le script refuse l'ouverture de l'accès. La pharmacie corrige les éléments signalés et la demande revient automatiquement. Colonnes ajoutées à Pharmacies : `num_statut`, `num_motif`, `retour_le`.

@@ -6,7 +6,7 @@
  * Aucun code secret n'est écrit dans ce fichier : il peut rester public.
  */
 const TABS = {
-  Pharmacies: ['id', 'nom', 'quartier', 'autorisation', 'telephone', 'whatsapp', 'adresse', 'contact', 'ouvre', 'ferme', 'garde', 'lat', 'lng', 'statut', 'abonnement_fin', 'code_hash', 'cree_le', 'pharmacien', 'email', 'jours', 'ferme_jusqu', 'garde_fin', 'conformite_fin', 'valide_le', 'message', 'horaires', 'services', 'autres_services'],
+  Pharmacies: ['id', 'nom', 'quartier', 'autorisation', 'telephone', 'whatsapp', 'adresse', 'contact', 'ouvre', 'ferme', 'garde', 'lat', 'lng', 'statut', 'abonnement_fin', 'code_hash', 'cree_le', 'pharmacien', 'email', 'jours', 'ferme_jusqu', 'garde_fin', 'conformite_fin', 'valide_le', 'message', 'horaires', 'services', 'autres_services', 'num_statut', 'num_motif', 'retour_le'],
   Documents: ['id', 'pharmacie', 'piece', 'fichier', 'nom', 'type', 'date', 'statut', 'motif'],
   Tendances: ['mois', 'donnees'],
   Journal: ['date', 'action', 'pharmacie', 'detail'],
@@ -62,7 +62,7 @@ function doPost(e) {
     let moi = null;
     if (R !== PUBLIC) moi = session_(d.jeton, R === ADMIN ? 'admin' : 'ph');
     if (LECTURE.indexOf(a) < 0) { lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) stop_('Service occupé, réessayez.'); if (moi && moi.role === 'ph') moi = session_(d.jeton, 'ph'); }
-    if (moi && moi.role === 'ph' && moi.p.statut === 'attente' && ['moi', 'piece'].indexOf(a) < 0) stop_('Accès fermé tant que votre dossier n’est pas validé.');
+    if (moi && moi.role === 'ph' && moi.p.statut === 'attente' && ['moi', 'piece', 'numero'].indexOf(a) < 0) stop_('Accès fermé tant que votre dossier n’est pas validé.');
     const r = R[a](d, moi) || {};
     if (lock) SpreadsheetApp.flush();
     return json_(Object.assign({ ok: true }, r));
@@ -128,7 +128,22 @@ const conforme_ = p => !jour_(p.conformite_fin) || jour_(p.conformite_fin) >= au
 const active_ = p => p.statut === 'active' && ms_(p.abonnement_fin) > Date.now() && conforme_(p);
 const pieces_ = () => reglages_().pieces.split('|').map(x => x.trim()).filter(Boolean).map(x => ({ n: x.replace(/\*$/, '').trim(), ob: /\*$/.test(x) }));
 const docs_ = ph => lis_('Documents').filter(x => x.pharmacie === ph && x.statut !== 'ancien').map(x => ({ id: x.id, k: String(x.piece), nom: String(x.nom), type: String(x.type), t: ms_(x.date), st: x.statut, mo: String(x.motif), url: 'https://drive.google.com/file/d/' + x.fichier + '/view' }));
-const manque_ = (ph) => { const D = docs_(ph); return pieces_().filter(p => p.ob && !D.some(d => d.k === p.n && d.st === 'conforme')).map(p => p.n); };
+/* Bilan d'un dossier d'inscription : ce qui reste à examiner, et les manquements constatés. */
+const NUMERO = 'Numéro d’enregistrement sur le registre des pharmacies autorisées';
+function bilan_(p) {
+  const D = docs_(p.id), aVoir = [], manq = [];
+  if (p.num_statut === 'refaire') manq.push([NUMERO, String(p.num_motif)]); else if (p.num_statut !== 'conforme') aVoir.push(NUMERO);
+  D.forEach(d => { if (d.st === 'refaire') manq.push([d.k, d.mo]); else if (d.st !== 'conforme') aVoir.push(d.k); });
+  pieces_().filter(x => x.ob && !D.some(d => d.k === x.n)).forEach(x => manq.push([x.n, 'non reçue']));
+  return { aVoir: aVoir, manq: manq };
+}
+/* Quand la pharmacie a tout corrigé, la demande retournée revient à l'évaluateur. */
+function renvoyee_(p) {
+  if (!p.retour_le || bilan_(p).manq.length) return;
+  p.retour_le = ''; p.message = ''; ecris_('Pharmacies', p); note_('Demande corrigée et renvoyée', p); mail_(reglages_().email, 'Demande corrigée à examiner', p.nom + ', ' + p.quartier);
+}
+/* Tant que l'examen n'est pas terminé, la pharmacie ne voit pas les refus. */
+const docsPh_ = p => docs_(p.id).map(x => { delete x.url; if (p.statut === 'attente' && !p.retour_le && x.st === 'refaire') { x.st = 'attente'; x.mo = ''; } return x; });
 const note_ = (action, p, detail) => ecris_('Journal', { date: new Date(), action: action, pharmacie: p ? String(p.nom) : '', detail: detail || '' });
 function mail_(a, sujet, texte) { try { if (a && MailApp.getRemainingDailyQuota() > 5) MailApp.sendEmail(a, sujet, texte + '\n\nMessage automatique.'); } catch (e) { console.error(e); } }
 const nb_ = v => v === '' ? null : Number(v);
@@ -183,7 +198,7 @@ const dem_ = d => ({ id: d.id, no: Number(d.numero), ph: d.pharmacie, prs: JSON.
 const PUBLIC = {
   accueil(d) {
     const P = lis_('Pharmacies').filter(active_), g = reglages_(), v = vcat_();
-    return { api: 3, v: v, prods: d.v === v ? null : produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
+    return { api: 4, v: v, prods: d.v === v ? null : produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
   },
   annuaire() { return { L: lis_('Pharmacies').filter(active_).map(fiche_) }; },
   /* Compteur anonyme des produits recherchés : [idProduit, trouvé ?] */
@@ -249,7 +264,7 @@ const PUBLIC = {
 /* ---------- Pharmacie ---------- */
 const PHARMA = {
   moi(d, m) {
-    const p = m.p, g = reglages_(), C = { pieces: pieces_(), docs: docs_(p.id).map(x => { delete x.url; return x; }), message: String(p.message) };
+    const p = m.p, g = reglages_(), C = { pieces: pieces_(), docs: docsPh_(p), message: String(p.message), retour: ms_(p.retour_le), num: { auth: String(p.autorisation), st: p.retour_le || p.num_statut === 'conforme' ? String(p.num_statut) : '', mo: p.retour_le ? String(p.num_motif) : '' } };
     const base = { ph: Object.assign(fiche_(p), { visible: active_(p), statut: p.statut, fin: ms_(p.abonnement_fin), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p) }) };
     if (p.statut === 'attente') return Object.assign(base, C, { stock: {}, dem: [] });
     const m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
@@ -260,13 +275,19 @@ const PHARMA = {
   piece(d, m) {
     const k = String(d.k), p = m.p, mime = String(d.mime); if (!pieces_().some(x => x.n === k)) stop_('Pièce inconnue.'); if (!TYPES[mime]) stop_('Formats acceptés : photo JPG ou PNG, ou PDF.');
     if (String(d.data || '').length > 7e6) stop_('Fichier trop lourd : 5 Mo au maximum.');
-    const D = lis_('Documents').filter(x => x.pharmacie === p.id); if (D.length >= 30) stop_('Trop de fichiers envoyés. Contactez l’administrateur.');
+    const D = lis_('Documents').filter(x => x.pharmacie === p.id); if (p.statut === 'attente' && D.some(x => x.piece === k && x.statut === 'conforme')) stop_('Cette pièce est déjà déclarée conforme.'); if (D.length >= 30) stop_('Trop de fichiers envoyés. Contactez l’administrateur.');
     let b; try { b = Utilities.base64Decode(String(d.data)); } catch (e) { stop_('Fichier illisible.'); }
     const h = b.slice(0, 4).map(x => (x + 256) % 256).join(), bon = { 'image/jpeg': '255,216,255', 'image/png': '137,80,78,71', 'application/pdf': '37,80,68,70' }[mime]; if (h.indexOf(bon) !== 0) stop_('Le contenu du fichier ne correspond pas à son format.');
     const nom = (p.nom + ' - ' + k).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 120) + '.' + TYPES[mime], f = dossier_().createFile(Utilities.newBlob(b, mime, nom));
     D.filter(x => x.piece === k && (x.statut === 'attente' || x.statut === 'refaire')).forEach(x => { x.statut = 'ancien'; ecris_('Documents', x); });
     ecris_('Documents', { id: id_(), pharmacie: p.id, piece: k, fichier: f.getId(), nom: t_(d.nom, 100), type: mime, date: new Date(), statut: 'attente' });
-    note_('Pièce reçue', p, k); return { docs: docs_(p.id).map(x => { delete x.url; return x; }) };
+    note_('Pièce reçue', p, k); renvoyee_(p); return { docs: docsPh_(p) };
+  },
+  numero(d, m) {
+    const p = m.p, n = t_(d.auth, 60); if (p.statut !== 'attente' || !p.retour_le || p.num_statut !== 'refaire') stop_('Ce numéro ne peut pas être modifié.');
+    if (!n) stop_('Indiquez le numéro d’enregistrement sur le registre des pharmacies autorisées.');
+    if (lis_('Pharmacies').some(x => x.id !== p.id && plat_(x.autorisation) === plat_(n))) stop_('Une pharmacie est déjà inscrite avec ce numéro. Contactez l’administrateur.');
+    Object.assign(p, { autorisation: n, num_statut: '', num_motif: '' }); ecris_('Pharmacies', p); note_('Numéro corrigé', p, n); renvoyee_(p);
   },
   stock(d, m) {
     const cat = {}; tous_().forEach(x => { if (!x.att || x.src === m.p.id) cat[x.id] = 1; }); const now = Date.now();
@@ -313,7 +334,7 @@ const ADMIN = {
   admin() {
     const D = lis_('Demandes'), DO = {}, m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
     lis_('Documents').forEach(x => { if (x.statut !== 'ancien') (DO[x.pharmacie] = DO[x.pharmacie] || []).push({ id: x.id, k: String(x.piece), nom: String(x.nom), type: String(x.type), t: ms_(x.date), st: x.statut, mo: String(x.motif), url: 'https://drive.google.com/file/d/' + x.fichier + '/view' }); });
-    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), prod: tous_().filter(x => x.att), dem: D.length, rep: D.filter(x => x.reponses).length };
+    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), num: { st: String(p.num_statut), mo: String(p.num_motif) }, retour: ms_(p.retour_le), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), prod: tous_().filter(x => x.att), dem: D.length, rep: D.filter(x => x.reponses).length };
   },
   document(d) {
     const x = lis_('Documents').find(q => q.id === String(d.id)) || stop_('Document introuvable.');
@@ -321,15 +342,36 @@ const ADMIN = {
   },
   juger(d) {
     const x = lis_('Documents').find(q => q.id === String(d.id)) || stop_('Document introuvable.'), mo = t_(d.motif, 200); if (!d.oui && !mo) stop_('Indiquez ce qu’il faut corriger.');
+    const p = ph_(x.pharmacie); if (p.retour_le) stop_('Demande retournée : attendez la correction de la pharmacie.'); if (x.statut !== 'attente') stop_('Décision déjà enregistrée pour cet élément.');
     if (d.oui) lis_('Documents').filter(q => q.pharmacie === x.pharmacie && q.piece === x.piece && q.statut === 'conforme' && q.id !== x.id).forEach(q => { q.statut = 'ancien'; ecris_('Documents', q); });
     x.statut = d.oui ? 'conforme' : 'refaire'; x.motif = d.oui ? '' : mo; ecris_('Documents', x);
-    const p = ph_(x.pharmacie); note_(d.oui ? 'Pièce conforme' : 'Pièce à refaire', p, x.piece + (mo ? ' : ' + mo : '')); if (!d.oui) mail_(String(p.email), 'Dossier à compléter', x.piece + ' : ' + mo);
+    note_(d.oui ? 'Pièce conforme' : 'Pièce à refaire', p, x.piece + (mo ? ' : ' + mo : '')); if (!d.oui && p.statut !== 'attente') mail_(String(p.email), 'Dossier à compléter', x.piece + ' : ' + mo);
+  },
+  jugerNumero(d) {
+    const p = ph_(d.id), mo = t_(d.motif, 200); if (!d.oui && !mo) stop_('Indiquez ce qu’il faut corriger.');
+    if (p.retour_le) stop_('Demande retournée : attendez la correction de la pharmacie.'); if (p.num_statut) stop_('Décision déjà enregistrée pour cet élément.');
+    p.num_statut = d.oui ? 'conforme' : 'refaire'; p.num_motif = d.oui ? '' : mo; ecris_('Pharmacies', p); note_(d.oui ? 'Numéro conforme' : 'Numéro à refaire', p, p.autorisation + (mo ? ' : ' + mo : ''));
+  },
+  /* Correction d'une erreur de l'évaluateur : l'élément redevient à examiner, et la demande lui revient. */
+  annulerDecision(d) {
+    let p, quoi;
+    if (d.num) { p = ph_(d.id); p.num_statut = ''; p.num_motif = ''; quoi = NUMERO; }
+    else { const x = lis_('Documents').find(q => q.id === String(d.id)) || stop_('Document introuvable.'); p = ph_(x.pharmacie); x.statut = 'attente'; x.motif = ''; ecris_('Documents', x); quoi = x.piece; }
+    if (p.retour_le) { p.retour_le = ''; p.message = ''; } ecris_('Pharmacies', p); note_('Décision annulée', p, quoi);
+  },
+  retourner(d) {
+    const p = ph_(d.id); if (p.statut !== 'attente') stop_('Pharmacie déjà validée.'); if (p.retour_le) stop_('Cette demande est déjà retournée.');
+    const b = bilan_(p); if (b.aVoir.length) stop_('Terminez l’examen avant de décider. Reste à examiner : ' + b.aVoir.join(', ') + '.'); if (!b.manq.length) stop_('Aucun manquement constaté : ouvrez l’accès.');
+    const L = b.manq.map(x => '- ' + x[0] + ' : ' + x[1]).join('\n');
+    p.retour_le = new Date(); p.message = t_(d.message, 300); ecris_('Pharmacies', p); note_('Demande retournée', p, b.manq.map(x => x[0] + ' : ' + x[1]).join(' | '));
+    mail_(String(p.email), 'Votre demande est retournée', 'Éléments à corriger :\n' + L + (p.message ? '\n\n' + p.message : '') + '\n\nOuvrez l’application, Espace pro, avec votre code d’inscription.');
+    return { tel: String(p.whatsapp || p.telephone), n: String(p.nom), manq: b.manq };
   },
   message(d) { const p = ph_(d.id); p.message = t_(d.message, 300); ecris_('Pharmacies', p); note_('Message au demandeur', p, p.message); if (p.message) mail_(String(p.email), 'Votre dossier', p.message); },
   conformite(d) { const p = ph_(d.id); p.conformite_fin = jour_(d.fin); ecris_('Pharmacies', p); note_('Échéance de conformité', p, p.conformite_fin || 'sans date'); },
   valider(d) {
     const p = ph_(d.id); if (p.statut !== 'attente') stop_('Pharmacie déjà validée.');
-    const M = manque_(p.id); if (M.length) stop_('Accès impossible. Pièces à recevoir ou à déclarer conformes : ' + M.join(', ') + '.');
+    const b = bilan_(p); if (b.manq.length) stop_('Accès impossible, manquements constatés : retournez la demande.'); if (b.aVoir.length) stop_('Terminez l’examen avant de décider. Reste à examiner : ' + b.aVoir.join(', ') + '.');
     const fin = jour_(d.fin); if (fin && fin < auj_()) stop_('La date d’échéance est déjà passée.');
     Object.assign(p, { statut: 'active', message: '', conformite_fin: fin, valide_le: auj_(), abonnement_fin: new Date(Date.now() + reglages_().essai * JOUR) }); ecris_('Pharmacies', p);
     note_('Accès accordé', p, 'N° ' + p.autorisation); mail_(String(p.email), 'Votre accès est ouvert', 'Connectez-vous dans Espace pro avec le code reçu à l’inscription.');
