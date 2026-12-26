@@ -20,6 +20,7 @@ label{display:block;font-size:14px;font-weight:600}label>input,label>select,labe
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sp{justify-content:space-between}.nw{flex-wrap:nowrap}
 .ok{color:var(--g)}.wa{color:var(--warn)}.ko{color:var(--bad)}.st{font-weight:600;font-size:14px}
 header{background:var(--band);color:#fff}header .w{padding-top:14px}.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+#inst{background:var(--hot);color:#0c231a;border:0;font-size:15px}[hidden]{display:none!important}
 nav{display:flex;margin-top:10px;gap:2px}nav a{flex:1;max-width:190px;text-align:center;color:#fff;text-decoration:none;padding:11px 2px;font-weight:600;font-size:14px;border-radius:12px 12px 0 0;white-space:nowrap}nav a[aria-current]{background:var(--bg);color:var(--ink)}
 nav i{font-style:normal;font-size:12px;background:var(--hot);color:#0c231a;border-radius:9px;padding:1px 6px;margin-inline-start:4px}
 #load{height:3px;background:var(--hot);width:0;transition:width .3s}#load.on{width:80%;transition:width 4s}
@@ -42,7 +43,7 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto;border:0;border-radius:20px;
 .code{font:700 24px/1.3 ui-monospace,monospace;overflow-wrap:anywhere}details{border-top:1px solid var(--line);padding-block:12px}summary{font-weight:600;cursor:pointer;min-height:32px}details li{margin-block:6px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
-<header><div class="w"><div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M12 2h10v10h10v10H22v10H12V22H2V12h10z" fill="#ffd23f"/><circle cx="17" cy="17" r="4.5" fill="#005c3d"/></svg><span id="nom">Umuti Hafi</span></div>
+<header><div class="w"><div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M12 2h10v10h10v10H22v10H12V22H2V12h10z" fill="#ffd23f"/><circle cx="17" cy="17" r="4.5" fill="#005c3d"/></svg><span id="nom" style="flex:1">Umuti Hafi</span><button id="inst" data-a="installer" hidden>Installer</button></div>
 <nav aria-label="Rubriques"><a href="#recherche">Recherche</a><a href="#demandes">Demandes</a><a href="#pro">Espace pro</a><a href="#guide">Guide</a></nav></div></header><div id="ann" role="note"></div><div id="load"></div>
 <main class="w" id="app"></main><dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script src="config.js"></script>
@@ -70,6 +71,20 @@ async function api(a,d={},quiet){
   if(!r.ok){if(r.session){S.s=S.me=S.adm=null;set('s',null);if(tab=='pro')go()}throw Error(r.err)}return r
  }finally{if(!quiet&&!--busy)$('load').className=''}}
 const run=async f=>{if(busy)return;try{await f()}catch(e){say(e.message)}};
+
+/* ---------- Installation ---------- */
+let invite=null;const installee=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true,
+majInst=()=>$('inst').hidden=installee();
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;majInst()});
+addEventListener('appinstalled',()=>{invite=null;$('inst').hidden=true;say('Application installée. Ouvrez-la depuis son icône.')});majInst();
+function etapes(){const u=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(u)||/Macintosh/.test(u)&&navigator.maxTouchPoints>1,and=/Android/.test(u),
+ int=/FBAN|FBAV|Instagram|WhatsApp|; wv\)/.test(u);
+ if(int)return['Ce navigateur intégré ne permet pas l’installation.',['Touchez « Copier le lien ».',`Ouvrez ${ios?'Safari':'Chrome'}, collez le lien, puis touchez de nouveau « Installer ».`]];
+ if(ios)return['Sur iPhone ou iPad',['Ouvrez cette page dans Safari.','Touchez le bouton Partager (carré avec une flèche vers le haut).','Choisissez « Sur l’écran d’accueil », puis « Ajouter ».']];
+ if(and)return['Sur Android',['Ouvrez cette page dans Chrome.','Touchez le menu ⋮ en haut à droite.','Choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil », puis confirmez.']];
+ return['Sur ordinateur',['Ouvrez cette page dans Chrome ou Edge.','Cliquez sur l’icône d’installation à droite de la barre d’adresse, ou passez par le menu du navigateur.']]}
+async function installer(){if(invite){const p=invite;invite=null;p.prompt();const c=await p.userChoice;if(c.outcome!='accepted')say('Installation annulée. Vous pourrez la relancer plus tard.');return}
+ const[t,L]=etapes();show(`<h2>Installer l’application</h2><p><b>${t}</b></p><ol style="margin:0;padding-inline-start:22px">${L.map(x=>`<li style="margin-block:8px">${x}</li>`).join('')}</ol><p class="s">Si l’icône est déjà sur votre écran d’accueil, l’application est installée.</p><div class="row"><button class="p" data-a="copier" data-v="${esc(location.href.split('#')[0])}">Copier le lien</button><button data-a="close">Fermer</button></div>`)}
 
 /* ---------- Recherche ---------- */
 const km=(a,b)=>[(b.lng-a.lng)*111.32*Math.cos(a.lat*Math.PI/180),(a.lat-b.lat)*110.57],
@@ -125,7 +140,7 @@ guide(){$('app').innerHTML=`<div class="stack" style="max-width:720px"><h1>Guide
 <details><summary>Je veux inscrire ma pharmacie</summary><ol><li>Préparez une photo nette ou un PDF de chaque pièce : ${(S.info.cfg.pieces||[]).map(p=>esc(p.n)+(p.ob?' (obligatoire)':' (facultatif)')).join(', ')||'liste affichée dans le formulaire'}.</li><li>Dans « Espace pro », remplissez l’inscription, joignez les pièces et envoyez.</li><li>Notez le code affiché : il sert à suivre le dossier, puis à entrer dans votre espace.</li><li>Si une pièce est « À refaire », lisez le motif et remplacez-la.</li><li>L’accès s’ouvre quand toutes les pièces obligatoires sont conformes.</li></ol></details>
 <details><summary>Je suis une pharmacie inscrite</summary><ol><li>« Coordonnées » : enregistrez votre position sur place, vos jours, vos gardes et fermetures exceptionnelles.</li><li>« Stock » : indiquez « Disponible » ou « Non », ou collez une liste depuis Excel.</li><li>Touchez « Tout confirmer à jour » chaque jour. Après ${S.info.cfg.fraicheur} h, un produit non confirmé n’est plus affiché.</li><li>« Demandes » : répondez par oui ou non. Le téléphone sonne si l’application est ouverte ; sinon, une alerte arrive par e-mail si vous en avez donné un.</li><li>« Recherchés » montre ce que les patients demandent le plus.</li><li>« Conformité » : envoyez la pièce renouvelée avant l’échéance.</li></ol></details>
 <details><summary>Je suis l’administrateur</summary><ol><li>« Réglages » : vérifiez la liste des pièces exigées, le tarif et votre e-mail d’alerte.</li><li>« Catalogue » : collez vos produits (nom, noms commerciaux, ordonnance oui ou non).</li><li>« À traiter » : ouvrez chaque pièce, vérifiez le numéro auprès du ministère, puis « Conforme » ou « À refaire ».</li><li>« Ouvrir l’accès » reste bloqué tant qu’une pièce obligatoire n’est pas conforme. Indiquez la date d’échéance de l’autorisation.</li><li>Confirmez un paiement seulement après l’avoir vu sur votre compte.</li><li>Chaque décision est inscrite dans l’onglet Journal du Google Sheets.</li></ol></details>
-<details><summary>Installer l’application</summary><p>Android (Chrome) : menu ⋮, puis « Installer l’application ». iPhone (Safari) : Partager, puis « Sur l’écran d’accueil ».</p></details>
+<details><summary>Installer l’application</summary>${installee()?'<p>L’application est déjà installée sur cet appareil.</p>':'<p>Gratuite, sans Play Store ni App Store. Elle s’ouvre depuis une icône, comme les autres applications.</p><button class="p" style="margin-top:8px" data-a="installer">Installer l’application</button>'}</details>
 <details><summary>Données et confidentialité</summary><p>Une demande contient seulement les produits et la pharmacie, sans votre identité. Elle devient inutile après 7 jours et est alors effacée à l’arrivée des demandes suivantes. Votre position, vos listes et vos produits surveillés restent sur votre téléphone. Le nombre de recherches par produit est compté sans vous identifier. Les pièces des pharmacies sont conservées dans un dossier Google Drive privé, vu par l’administrateur seul. Si vous écrivez par WhatsApp, la pharmacie voit votre numéro.</p></details></div></div>`}};
 const fichier=(p,i)=>`<label>${esc(p.n)}${p.ob?' (obligatoire)':' (facultatif)'}<input type="file" id="f-${i}" data-k="${esc(p.n)}" accept="image/*,application/pdf"><span class="fn s">${esc(S.files[p.n]?.name||'')}</span></label>`;
 const lire=f=>new Promise((ok,no)=>{const x=new FileReader();x.onload=()=>ok(x.result);x.onerror=()=>no(Error('Fichier illisible.'));x.readAsDataURL(f)});
@@ -184,7 +199,7 @@ geo=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurr
 adm=async(a,d,m)=>{const r=await api(a,d);await pro();go();if(m)say(m);return r},
 lines=t=>(t||'').split('\n').filter(r=>r.trim()).map(r=>r.split(/[;\t]/).map(x=>x.trim()));
 
-const A={
+const A={installer,
 add(i){S.sel.push(i);S.f.q='';$('q').value='';sug();search()},del(i){S.sel=S.sel.filter(x=>x!=i);sug();search()},retry(){run(async()=>{if(!S.cat.prods.length)await accueil();await search()})},
 gps(){run(async()=>{S.pos=await geo();V.recherche()})},
 besoin(){run(async()=>{await api('besoin',{n:S.f.q});S.f.q='';$('q').value='';sug();say('Besoin transmis à l’administrateur.')})},
