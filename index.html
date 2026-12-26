@@ -20,6 +20,9 @@ label{display:block;font-size:14px;font-weight:600}label>input,label>select,labe
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sp{justify-content:space-between}.nw{flex-wrap:nowrap}
 .ok{color:var(--g)}.wa{color:var(--warn)}.ko{color:var(--bad)}.st{font-weight:600;font-size:14px}
 header{background:var(--band);color:#fff}header .w{padding-top:14px}.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+#pal{background:transparent;color:#fff;border-color:#ffffff66;padding:8px 10px;display:grid;place-items:center}#pal circle{fill:currentColor}
+::placeholder{color:var(--soft);opacity:1}
+.fonds{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px}.fonds button{display:grid;gap:6px;justify-items:center;font-size:14px;padding:10px 4px}.fonds i{display:block;width:44px;height:44px;border-radius:50%;border:1px solid #7f8f87}.fonds [aria-pressed=true]{outline:3px solid var(--g);outline-offset:-3px}#fond{height:52px;padding:4px;cursor:pointer}
 #inst{background:var(--hot);color:#0c231a;border:0;font-size:15px}[hidden]{display:none!important}
 nav{display:flex;margin-top:10px;gap:2px}nav a{flex:1;max-width:190px;text-align:center;color:#fff;text-decoration:none;padding:11px 2px;font-weight:600;font-size:14px;border-radius:12px 12px 0 0;white-space:nowrap}nav a[aria-current]{background:var(--bg);color:var(--ink)}
 nav i{font-style:normal;font-size:12px;background:var(--hot);color:#0c231a;border-radius:9px;padding:1px 6px;margin-inline-start:4px}
@@ -43,7 +46,7 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto;border:0;border-radius:20px;
 .code{font:700 24px/1.3 ui-monospace,monospace;overflow-wrap:anywhere}details{border-top:1px solid var(--line);padding-block:12px}summary{font-weight:600;cursor:pointer;min-height:32px}details li{margin-block:6px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
-<header><div class="w"><div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M12 2h10v10h10v10H22v10H12V22H2V12h10z" fill="#ffd23f"/><circle cx="17" cy="17" r="4.5" fill="#005c3d"/></svg><span id="nom" style="flex:1">Umuti Hafi</span><button id="inst" class="inst" data-a="installer">Installer</button></div>
+<header><div class="w"><div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M12 2h10v10h10v10H22v10H12V22H2V12h10z" fill="#ffd23f"/><circle cx="17" cy="17" r="4.5" fill="#005c3d"/></svg><span id="nom" style="flex:1">Umuti Hafi</span><button id="pal" data-a="couleurs" aria-label="Couleur du fond"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3a9 9 0 1 0 0 18c1.7 0 2.2-1.1 1.6-2.3-.7-1.5.2-2.7 1.8-2.7H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z"/><circle cx="8" cy="10" r="1.6"/><circle cx="12.5" cy="7.5" r="1.6"/><circle cx="16.5" cy="10.5" r="1.6"/></svg></button><button id="inst" class="inst" data-a="installer">Installer</button></div>
 <nav aria-label="Rubriques"><a href="#recherche">Recherche</a><a href="#demandes">Demandes</a><a href="#pro">Espace pro</a><a href="#guide">Guide</a></nav></div></header><div id="ann" role="note"></div><div id="load"></div>
 <main class="w" id="app"></main><dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script src="config.js"></script>
@@ -71,6 +74,21 @@ async function api(a,d={},quiet){
   if(!r.ok){if(r.session){S.s=S.me=S.adm=null;set('s',null);if(/pro|admin/.test(tab))go()}throw Error(r.err)}return r
  }finally{if(!quiet&&!--busy)$('load').className=''}}
 const run=async f=>{if(busy)return;try{await f()}catch(e){say(e.message)}};
+
+/* ---------- Couleur du fond (propre à chaque appareil) ---------- */
+const FONDS=[['','Automatique'],['#ffffff','Blanc'],['#e7f5ec','Vert clair'],['#fff6e0','Crème'],['#e6f1fb','Bleu clair'],['#fdebf0','Rose clair'],['#eeeeee','Gris clair'],['#071a13','Nuit verte'],['#101a2b','Nuit bleue'],['#121212','Noir doux']],
+rvb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),hex=c=>'#'+c.map(x=>Math.round(x).toString(16).padStart(2,'0')).join(''),
+mel=(a,b,k)=>hex(rvb(a).map((x,i)=>x+(rvb(b)[i]-x)*k)),
+lum=h=>{const[r,g,b]=rvb(h).map(x=>(x/=255)<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b},
+ctr=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+// Les autres couleurs sont calculées pour que le texte garde un contraste d'au moins 4,5 sur le fond choisi.
+function palette(bg){const noir=ctr(bg,'#000000')>=ctr(bg,'#ffffff'),pole=noir?'#000000':'#ffffff',doux=noir?'#0c231a':'#eaf6ef',oppose=noir?'#ffffff':'#000000';
+ let tint=mel(bg,noir?'#00704a':'#ffffff',.08);if(ctr(tint,pole)<4.6)tint=mel(bg,oppose,.12);
+ const lis=(c,m=4.5)=>{for(let k=0;k<=20;k++){const x=mel(c,pole,k/20);if(ctr(x,bg)>=m&&ctr(x,tint)>=m)return x}return pole};
+ const g=lis(noir?'#00704a':'#3ecf8e');return{bg,tint,ink:lis(doux,Math.min(7,ctr(pole,bg)-.01,ctr(pole,tint)-.01)),soft:lis(noir?'#4b6358':'#a5bfb2'),line:mel(bg,pole,.2),g,on:ctr(g,'#ffffff')>=ctr(g,'#04140d')?'#ffffff':'#04140d',warn:lis(noir?'#8a5200':'#ffc46b'),bad:lis(noir?'#b3261e':'#ff9d94'),mode:noir?'light':'dark'}}
+function fond(c){const e=document.documentElement.style,K=['bg','ink','soft','line','tint','g','on','warn','bad'];if(!/^#[0-9a-f]{6}$/i.test(c||'')){K.forEach(k=>e.removeProperty('--'+k));e.removeProperty('color-scheme');return}const p=palette(c);K.forEach(k=>e.setProperty('--'+k,p[k]));e.setProperty('color-scheme',p.mode)}
+fond(get('fond',''));
+function couleurs(){const c=get('fond','');show(`<h2>Couleur du fond</h2><p class="s">Ce choix reste sur cet appareil. Le texte s’adapte pour rester lisible.</p><div class="fonds">${FONDS.map(([h,n])=>`<button data-a="fondOk" data-i="${h}" aria-pressed="${h==c}"><i style="background:${h||'linear-gradient(90deg,#fff 50%,#071a13 50%)'}"></i>${n}</button>`).join('')}</div><label>Une autre couleur<input type="color" id="fond" value="${c||'#ffffff'}"></label><p class="s">« Automatique » suit le mode clair ou sombre du téléphone.</p><div class="row"><button class="p" data-a="close">Terminé</button></div>`)}
 
 /* ---------- Installation ---------- */
 let invite=null;const installee=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true,
@@ -143,7 +161,8 @@ guide(){$('app').innerHTML=`<div class="stack" style="max-width:720px"><h1>Guide
 <details><summary>Je suis une pharmacie inscrite</summary><ol><li>« Coordonnées » : enregistrez votre position sur place, vos jours, vos gardes et fermetures exceptionnelles.</li><li>« Stock » : indiquez « Disponible » ou « Non », ou collez une liste depuis Excel.</li><li>Touchez « Tout confirmer à jour » chaque jour. Après ${S.info.cfg.fraicheur} h, un produit non confirmé n’est plus affiché.</li><li>« Demandes » : répondez par oui ou non. Le téléphone sonne si l’application est ouverte ; sinon, une alerte arrive par e-mail si vous en avez donné un.</li><li>« Recherchés » montre ce que les patients demandent le plus.</li><li>« Conformité » : envoyez la pièce renouvelée avant l’échéance.</li></ol></details>
 <details><summary>Je suis l’administrateur</summary><ol><li>« Espace pro », puis « Accès administrateur » : entrez votre code.</li><li>« Réglages » : vérifiez la liste des pièces exigées, le tarif et votre e-mail d’alerte.</li><li>« Catalogue » : collez vos produits (nom, noms commerciaux, ordonnance oui ou non).</li><li>« À traiter » : ouvrez chaque pièce, vérifiez le numéro sur le registre des pharmacies autorisées, puis « Conforme » ou « À refaire ».</li><li>« Ouvrir l’accès » reste bloqué tant qu’une pièce obligatoire n’est pas conforme. Indiquez la date d’échéance de l’autorisation.</li><li>Confirmez un paiement seulement après l’avoir vu sur votre compte.</li><li>Chaque décision est inscrite dans l’onglet Journal du Google Sheets.</li></ol></details>
 <details><summary>Installer l’application</summary>${installee()?'<p>L’application est déjà installée sur cet appareil.</p>':'<p>Gratuite, sans Play Store ni App Store. Elle s’ouvre depuis une icône, comme les autres applications.</p><button class="p" style="margin-top:8px" data-a="installer">Installer l’application</button>'}</details>
-<details><summary>Données et confidentialité</summary><p>Une demande contient seulement les produits et la pharmacie, sans votre identité. Elle devient inutile après 7 jours et est alors effacée à l’arrivée des demandes suivantes. Votre position, vos listes et vos produits surveillés restent sur votre téléphone. Le nombre de recherches par produit est compté sans vous identifier. Les pièces des pharmacies sont conservées dans un dossier Google Drive privé, vu par l’administrateur seul. Si vous écrivez par WhatsApp, la pharmacie voit votre numéro.</p></details></div><p class="s">Version 7, ${installee()?'application installée':'ouverte dans le navigateur'}</p></div>`}};
+<details><summary>Changer la couleur du fond</summary><p>Touchez la palette, en haut de l’écran. Choisissez une couleur proposée ou la vôtre. « Automatique » rétablit l’affichage d’origine.</p><button style="margin-top:8px" data-a="couleurs">Choisir une couleur</button></details>
+<details><summary>Données et confidentialité</summary><p>Une demande contient seulement les produits et la pharmacie, sans votre identité. Elle devient inutile après 7 jours et est alors effacée à l’arrivée des demandes suivantes. Votre position, vos listes et vos produits surveillés restent sur votre téléphone. Le nombre de recherches par produit est compté sans vous identifier. Les pièces des pharmacies sont conservées dans un dossier Google Drive privé, vu par l’administrateur seul. Si vous écrivez par WhatsApp, la pharmacie voit votre numéro.</p></details></div><p class="s">Version 8, ${installee()?'application installée':'ouverte dans le navigateur'}</p></div>`}};
 const LIB={"Accord d'ouverture du Ministre de la Santé Publique valide": "La copie de l'accord d'ouverture du Ministre de la Santé Publique valide", "Acte d'engagement du Promoteur": "La copie de l'acte d'engagement du Promoteur", "Acte d'engagement du pharmacien responsable ou du responsable technique": "La copie de l'acte d'engagement du pharmacien responsable ou du responsable technique", "Autorisation d'exercer du pharmacien responsable": "La copie de l'autorisation d'exercer du pharmacien responsable", "Inscription à l'Ordre National des Pharmaciens du Burundi": "La copie de l'inscription à l'Ordre National des Pharmaciens du Burundi"},lib=n=>LIB[n]||n;
 const fichier=(p,i)=>`<label>${esc(lib(p.n))}${p.ob?' (obligatoire)':' (facultatif)'}<input type="file" id="f-${i}" data-k="${esc(p.n)}" accept="image/*,application/pdf"><span class="fn s">${esc(S.files[p.n]?.name||'')}</span></label>`;
 const lire=f=>new Promise((ok,no)=>{const x=new FileReader();x.onload=()=>ok(x.result);x.onerror=()=>no(Error('Fichier illisible.'));x.readAsDataURL(f)});
@@ -204,7 +223,7 @@ geo=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurr
 adm=async(a,d,m)=>{const r=await api(a,d);await pro();go();if(m)say(m);return r},
 lines=t=>(t||'').split('\n').filter(r=>r.trim()).map(r=>r.split(/[;\t]/).map(x=>x.trim()));
 
-const A={installer,
+const A={installer,couleurs,fondOk(i){set('fond',i||null);fond(i);couleurs();$('dlg').querySelector('[aria-pressed=true]')?.focus()},
 add(i){S.sel.push(i);S.f.q='';$('q').value='';sug();search()},del(i){S.sel=S.sel.filter(x=>x!=i);sug();search()},retry(){run(async()=>{if(!S.cat.prods.length)await accueil();await search()})},
 gps(){run(async()=>{S.pos=await geo();V.recherche()})},
 besoin(){run(async()=>{await api('besoin',{n:S.f.q});S.f.q='';$('q').value='';sug();say('Besoin transmis à l’administrateur.')})},
@@ -251,7 +270,7 @@ saveP(i){run(async()=>{await api('modifProduit',{id:i,n:val('en'),a2:val('ea'),r
 delP(i){sure('Supprimer '+pn(i)+' du catalogue ?','Supprimer',async()=>{await api('supprProduit',{id:i});await accueil();go();say('Produit supprimé.')})},
 reglages(){run(async()=>{const d={};['tarif','essai','fraicheur','delai','paiement','annonce','pieces','email'].forEach(k=>d[k]=val('r-'+k));d.pieces=d.pieces.split('\n').map(x=>x.trim()).filter(Boolean).join('|');await api('reglages',d);clr('r-');await accueil();await pro();go();say('Réglages enregistrés.')})}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.i,b)});
-document.addEventListener('input',e=>{const t=e.target;if('d'in t.dataset){S.f[t.id]=t.value;({q:sug,sq:sl,cq:cl})[t.id]?.()}else if(t.id=='msg')$('wa').href=wa(t.dataset.wa,t.value)});
+document.addEventListener('input',e=>{const t=e.target;if(t.id=='fond'){fond(t.value);set('fond',t.value);document.querySelectorAll('.fonds button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==t.value));return}if('d'in t.dataset){S.f[t.id]=t.value;({q:sug,sq:sl,cq:cl})[t.id]?.()}else if(t.id=='msg')$('wa').href=wa(t.dataset.wa,t.value)});
 document.addEventListener('keydown',e=>{if(e.key!='Enter')return;if(e.target.id=='q')$('sug').querySelector('[data-a=add]')?.click();if(e.target.id=='code')A.login()});
 document.addEventListener('change',e=>{const t=e.target;if(t.id=='quart'){S.q=t.value;set('q',S.q);drawRes()}if(t.id=='open'){S.open=t.checked;drawRes()}if(t.id=='gard'){S.gard=t.checked;drawRes()}if(t.type=='file'){const k=t.dataset.k;t.files[0]?S.files[k]=t.files[0]:delete S.files[k];const o=t.parentElement.querySelector('.fn');if(o)o.textContent=S.files[k]?S.files[k].name:''}});
 addEventListener('hashchange',()=>{go();scrollTo(0,0)});document.addEventListener('visibilitychange',poll);setInterval(poll,30000);
