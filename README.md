@@ -37,4 +37,4 @@ L'inscription demande les horaires jour par jour et les services connexes ; la p
 
 ## Examen des inscriptions (version 12)
 
-L'administrateur déclare chaque élément (numéro au registre et pièces) « Conforme » ou « À refaire » ; la décision masque les autres choix. Dès qu'il y a un manquement, la seule issue est de retourner la demande ; le script refuse l'ouverture de l'accès. La pharmacie corrige les éléments signalés et la demande revient automatiquement. Colonnes ajoutées à Pharmacies : `num_statut`, `num_motif`, `retour_le`.
+L'administrateur déclare chaque élément (numéro au registre et pièces) « Conforme » ou « À refaire » ; la décision masque les autres choix. Dès qu'il y a un manquement, la seule issue est de retourner la demande ; le script refuse l'ouverture de l'accès. La pharmacie ne voit alors que les éléments retournés, les corrige, et la demande revient automatiquement. Colonnes ajoutées à Pharmacies : `num_statut`, `num_motif`, `retour_le`.
