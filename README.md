@@ -30,3 +30,7 @@ Français, anglais, swahili et kirundi : textes dans `langues.js`, relecture dan
 Cette version demande `script/Code.gs` à jour : Déployer > Gérer les déploiements > crayon > Nouvelle version.
 
 JSZip 3.10.1 (licence MIT) lit et écrit les fichiers Excel.
+
+## Horaires et services (version 11)
+
+L'inscription demande les horaires jour par jour et les services connexes ; la pharmacie les modifie dans « Espace pro > Coordonnées ». Colonnes ajoutées à la feuille Pharmacies : `horaires`, `services`, `autres_services`. Le script `script/Code.gs` doit être à jour.

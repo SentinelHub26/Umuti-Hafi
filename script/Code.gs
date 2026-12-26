@@ -6,7 +6,7 @@
  * Aucun code secret n'est écrit dans ce fichier : il peut rester public.
  */
 const TABS = {
-  Pharmacies: ['id', 'nom', 'quartier', 'autorisation', 'telephone', 'whatsapp', 'adresse', 'contact', 'ouvre', 'ferme', 'garde', 'lat', 'lng', 'statut', 'abonnement_fin', 'code_hash', 'cree_le', 'pharmacien', 'email', 'jours', 'ferme_jusqu', 'garde_fin', 'conformite_fin', 'valide_le', 'message'],
+  Pharmacies: ['id', 'nom', 'quartier', 'autorisation', 'telephone', 'whatsapp', 'adresse', 'contact', 'ouvre', 'ferme', 'garde', 'lat', 'lng', 'statut', 'abonnement_fin', 'code_hash', 'cree_le', 'pharmacien', 'email', 'jours', 'ferme_jusqu', 'garde_fin', 'conformite_fin', 'valide_le', 'message', 'horaires', 'services', 'autres_services'],
   Documents: ['id', 'pharmacie', 'piece', 'fichier', 'nom', 'type', 'date', 'statut', 'motif'],
   Tendances: ['mois', 'donnees'],
   Journal: ['date', 'action', 'pharmacie', 'detail'],
@@ -28,7 +28,7 @@ const props = () => PropertiesService.getScriptProperties();
 function installer() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(TABS).forEach(n => {
-    const f = ss.getSheetByName(n) || ss.insertSheet(n);
+    const f = ss.getSheetByName(n) || ss.insertSheet(n); large_(f, TABS[n].length);
     f.getRange(1, 1, 1, TABS[n].length).setValues([TABS[n]]).setFontWeight('bold');
     f.setFrozenRows(1);
   });
@@ -114,7 +114,9 @@ function lis_(n) {
   return v.slice(1).map((r, i) => { const o = { _r: i + 2 }; K.forEach((k, j) => { const x = r[j]; o[k] = typeof x === 'string' ? x.replace(/^'/, '') : x === undefined ? '' : x; }); return o; })
     .filter(o => o[K[0]] !== '').map(o => { if (!(o[K[0]] instanceof Date)) o[K[0]] = String(o[K[0]]); return o; });
 }
-function ecris_(n, o) { const K = TABS[n], f = feuille_(n); f.getRange(o._r || f.getLastRow() + 1, 1, 1, K.length).setValues([K.map(k => cell_(o[k] === undefined ? '' : o[k]))]); }
+/* Une feuille neuve a 26 colonnes : on en ajoute si une version du script en demande plus. */
+function large_(f, n) { const m = f.getMaxColumns(); if (m < n) f.insertColumnsAfter(m, n - m); }
+function ecris_(n, o) { const K = TABS[n], f = feuille_(n); large_(f, K.length); f.getRange(o._r || f.getLastRow() + 1, 1, 1, K.length).setValues([K.map(k => cell_(o[k] === undefined ? '' : o[k]))]); }
 function ajoute_(n, L) { if (!L.length) return; const K = TABS[n], f = feuille_(n); f.getRange(f.getLastRow() + 1, 1, L.length, K.length).setValues(L.map(o => K.map(k => cell_(o[k] === undefined ? '' : o[k])))); }
 function efface_(n, L) { const f = feuille_(n); L.map(o => o._r).sort((a, b) => b - a).forEach(r => f.deleteRow(r)); }
 const id_ = () => Utilities.getUuid().replace(/-/g, '').slice(0, 12);
@@ -130,7 +132,22 @@ const manque_ = (ph) => { const D = docs_(ph); return pieces_().filter(p => p.ob
 const note_ = (action, p, detail) => ecris_('Journal', { date: new Date(), action: action, pharmacie: p ? String(p.nom) : '', detail: detail || '' });
 function mail_(a, sujet, texte) { try { if (a && MailApp.getRemainingDailyQuota() > 5) MailApp.sendEmail(a, sujet, texte + '\n\nMessage automatique.'); } catch (e) { console.error(e); } }
 const nb_ = v => v === '' ? null : Number(v);
-const fiche_ = p => ({ id: p.id, n: String(p.nom), q: String(p.quartier), tel: String(p.telephone), wa: String(p.whatsapp), ad: String(p.adresse), ct: String(p.contact), o: nb_(p.ouvre), c: nb_(p.ferme), g: Number(p.garde) || 0, lat: nb_(p.lat), lng: nb_(p.lng), j: String(p.jours || '1234567'), fx: jour_(p.ferme_jusqu), gf: jour_(p.garde_fin), ve: jour_(p.valide_le) });
+/* Horaires : {jour 1 à 7 (lundi à dimanche): ['HH:MM', 'HH:MM']}. Une fermeture avant l'ouverture passe minuit. */
+const SERVICES = ["Mesure de la tension artérielle", "Test de glycémie", "Test rapide du paludisme", "Mesure du poids et de la taille", "Conseil pharmaceutique", "Préparations magistrales", "Commande de produits absents", "Livraison à domicile", "Assurances et mutuelles acceptées", "Paiement par téléphone mobile", "Vente ou location de matériel médical"];
+const hm_ = x => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x || '')) ? String(x) : '';
+function horaires_(v) { const o = {}; for (let k = 1; k <= 7; k++) { const x = v && v[k]; if (Array.isArray(x) && hm_(x[0]) && hm_(x[1]) && x[0] !== x[1]) o[k] = [x[0], x[1]]; } return Object.keys(o).length ? o : null; }
+function lisHor_(p) { try { return p.horaires ? horaires_(JSON.parse(p.horaires)) : null; } catch (e) { return null; } }
+/* Renseigne les horaires et services reçus ; ouvre, ferme et jours restent remplis pour la lecture dans la feuille. */
+function pratique_(p, d) {
+  if (d.h !== undefined) {
+    const h = horaires_(d.h); if (!h && !d.g) stop_('Indiquez au moins un jour avec ses heures d’ouverture.');
+    p.garde = d.g ? 1 : 0;
+    if (h) { const k = Object.keys(h), n = x => Number(x.slice(0, 2)) + Number(x.slice(3)) / 60; Object.assign(p, { horaires: JSON.stringify(h), jours: k.join(''), ouvre: n(h[k[0]][0]), ferme: n(h[k[0]][1]) }); }
+  }
+  if (d.sv !== undefined) { p.services = SERVICES.filter(x => Array.isArray(d.sv) && d.sv.indexOf(x) >= 0).join(' | '); p.autres_services = t_(d.sa, 160); }
+  return p;
+}
+const fiche_ = p => ({ id: p.id, n: String(p.nom), q: String(p.quartier), tel: String(p.telephone), wa: String(p.whatsapp), ad: String(p.adresse), ct: String(p.contact), o: nb_(p.ouvre), c: nb_(p.ferme), g: Number(p.garde) || 0, lat: nb_(p.lat), lng: nb_(p.lng), j: String(p.jours || '1234567'), fx: jour_(p.ferme_jusqu), gf: jour_(p.garde_fin), ve: jour_(p.valide_le), h: lisHor_(p), sv: String(p.services || '').split(' | ').filter(Boolean), sa: String(p.autres_services || '') });
 const pub_ = p => { const o = { id: p.id, n: String(p.nom), a: String(p.marques), rx: Number(p.ordonnance) || 0 }; if (p.nom_commercial) Object.assign(o, { c: String(p.nom_commercial), d: String(p.dci), f: String(p.forme), s: String(p.dosage), k: String(p.conditionnement) }); return o; };
 /* Catalogue public : les produits en attente de validation n'y figurent pas. */
 const produits_ = () => lis_('Produits').filter(p => p.statut !== 'attente').map(pub_);
@@ -166,7 +183,7 @@ const dem_ = d => ({ id: d.id, no: Number(d.numero), ph: d.pharmacie, prs: JSON.
 const PUBLIC = {
   accueil(d) {
     const P = lis_('Pharmacies').filter(active_), g = reglages_(), v = vcat_();
-    return { api: 2, v: v, prods: d.v === v ? null : produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
+    return { api: 3, v: v, prods: d.v === v ? null : produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
   },
   annuaire() { return { L: lis_('Pharmacies').filter(active_).map(fiche_) }; },
   /* Compteur anonyme des produits recherchés : [idProduit, trouvé ?] */
@@ -216,7 +233,7 @@ const PUBLIC = {
     const P = lis_('Pharmacies'); if (P.filter(p => p.statut === 'attente').length >= 40) stop_('Inscriptions momentanément fermées.');
     if (P.some(p => plat_(p.autorisation) === plat_(o.autorisation))) stop_('Une pharmacie est déjà inscrite avec ce numéro. Contactez l’administrateur.');
     const c = code_(12), h = hash_(c);
-    ecris_('Pharmacies', Object.assign(o, { id: id_(), code_hash: h, jours: '123456', telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), ouvre: 7, ferme: 20, garde: 0, statut: 'attente', cree_le: new Date() }));
+    ecris_('Pharmacies', pratique_(Object.assign(o, { id: id_(), code_hash: h, jours: '123456', telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), ouvre: 7, ferme: 20, garde: 0, statut: 'attente', cree_le: new Date() }), d));
     note_('Inscription reçue', o, o.autorisation); mail_(reglages_().email, 'Nouvelle pharmacie à vérifier', o.nom + ', ' + o.quartier);
     return { code: c, jeton: jeton_('ph', o.id, h) };
   },
@@ -273,7 +290,7 @@ const PHARMA = {
   lots(d, m) { const i = String(d.pr), L = lots_(d.lots); return { stock: majStock_(m.p.id, s => { if (!s[i]) stop_('Produit introuvable.'); s[i] = L.length ? [s[i][0], Date.now(), L] : [s[i][0], Date.now()]; }) }; },
   confirmer(d, m) { const now = Date.now(); return { stock: majStock_(m.p.id, s => Object.keys(s).forEach(k => s[k][1] = now)) }; },
   coord(d, m) {
-    const p = m.p; Object.assign(p, { telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), quartier: t_(d.q, 60) || p.quartier, ouvre: n_(d.o, 0, 24, 7), ferme: n_(d.c, 0, 24, 20), garde: d.g ? 1 : 0, lat: n_(d.lat, -90, 90, ''), lng: n_(d.lng, -180, 180, ''), email: mel_(d.email), jours: String(d.j || '').replace(/[^1-7]/g, '').slice(0, 7) || '1234567', ferme_jusqu: jour_(d.fx), garde_fin: jour_(d.gf) });
+    const p = m.p; Object.assign(p, { telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), quartier: t_(d.q, 60) || p.quartier, ouvre: n_(d.o, 0, 24, p.ouvre), ferme: n_(d.c, 0, 24, p.ferme), garde: d.g ? 1 : 0, lat: n_(d.lat, -90, 90, ''), lng: n_(d.lng, -180, 180, ''), email: mel_(d.email), jours: String(d.j || '').replace(/[^1-7]/g, '').slice(0, 7) || p.jours, ferme_jusqu: jour_(d.fx), garde_fin: jour_(d.gf) }); pratique_(p, d);
     ecris_('Pharmacies', p);
   },
   repondre(d, m) {
