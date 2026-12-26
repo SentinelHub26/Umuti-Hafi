@@ -1,7 +1,7 @@
 {
-  "name": "Umuti Hafi (démonstration)",
+  "name": "Umuti Hafi",
   "short_name": "Umuti Hafi",
-  "description": "Trouver la pharmacie où un médicament est disponible. Données fictives.",
+  "description": "Trouver la pharmacie où un médicament est disponible.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

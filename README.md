@@ -1,19 +1,16 @@
 # Umuti Hafi (nom provisoire)
 
-Démonstration d'une application pour trouver la pharmacie où un médicament est disponible au Burundi.
+Application pour trouver, au Burundi, la pharmacie où un médicament est disponible.
 
-**Toutes les données sont fictives.** Les modifications restent sur l'écran et s'effacent au rechargement. Il n'y a ni serveur, ni compte, ni paiement réel.
+- `index.html`, `config.js` : application installable (GitHub Pages)
+- `script/Code.gs` : base commune, à coller dans Apps Script depuis un Google Sheets
+- `demo/` : démonstration avec données fictives
 
-## Contenu
+## Mise en service
 
-- **Recherche** : disponibilité par pharmacie, coordonnées, demande de confirmation
-- **Pharmacie** : stock, coordonnées, réponses aux patients, abonnement
-- **Admin** : validation des pharmacies, abonnements, signalements, catalogue
+1. Google Sheets vierge > Extensions > Apps Script : coller `script/Code.gs`, enregistrer.
+2. Exécuter `installer`, puis noter le code administrateur affiché dans le journal.
+3. Déployer > Nouveau déploiement > Application Web (exécuter en tant que : moi ; accès : tout le monde).
+4. Mettre l'adresse `/exec` dans `config.js`.
 
-## Mise en ligne
-
-GitHub : Settings > Pages > Deploy from a branch > `main` / `(root)`.
-
-## Changer le nom
-
-Remplacer « Umuti Hafi » dans `index.html`, `manifest.webmanifest` et ce fichier.
+Ne jamais écrire de code d'accès dans ce dépôt : il est public.

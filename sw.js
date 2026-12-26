@@ -1,7 +1,7 @@
 // Réseau d'abord, copie locale si la connexion manque.
-const PREFIX = 'pharma-demo-';
+const PREFIX = 'umuti-hafi-';
 const CACHE = PREFIX + 'v1';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

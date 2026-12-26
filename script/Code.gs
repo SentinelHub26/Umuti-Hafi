@@ -1,0 +1,231 @@
+/**
+ * Umuti Hafi – base commune (Google Sheets + Apps Script)
+ * 1. Dans le Google Sheets : Extensions > Apps Script, coller ce code, enregistrer.
+ * 2. Exécuter « installer » : le code administrateur s'affiche dans le journal d'exécution.
+ * 3. Déployer > Nouveau déploiement > Application Web. Exécuter en tant que : moi. Accès : tout le monde.
+ * Aucun code secret n'est écrit dans ce fichier : il peut rester public.
+ */
+const TABS = {
+  Pharmacies: ['id', 'nom', 'quartier', 'autorisation', 'telephone', 'whatsapp', 'adresse', 'contact', 'ouvre', 'ferme', 'garde', 'lat', 'lng', 'statut', 'abonnement_fin', 'code_hash', 'cree_le'],
+  Stock: ['pharmacie', 'donnees', 'maj'],
+  Produits: ['id', 'nom', 'marques', 'ordonnance'],
+  Demandes: ['id', 'numero', 'pharmacie', 'produits', 'envoyee', 'reponses', 'mot', 'repondue'],
+  Signalements: ['id', 'pharmacie', 'produit', 'date'],
+  Besoins: ['id', 'nom', 'date'],
+  Paiements: ['id', 'pharmacie', 'mois', 'reference', 'date', 'statut'],
+  Reglages: ['cle', 'valeur']
+};
+const DEFAUTS = { tarif: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15 };
+const JOUR = 864e5, HEURE = 36e5;
+const props = () => PropertiesService.getScriptProperties();
+
+/* ---------- Installation ---------- */
+function installer() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  Object.keys(TABS).forEach(n => {
+    const f = ss.getSheetByName(n) || ss.insertSheet(n);
+    f.getRange(1, 1, 1, TABS[n].length).setValues([TABS[n]]).setFontWeight('bold');
+    f.setFrozenRows(1);
+  });
+  if (!props().getProperty('SECRET')) props().setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
+  if (props().getProperty('ADMIN')) Logger.log('Déjà installé. Code administrateur inchangé. Code perdu : exécuter « nouveauCodeAdmin ».');
+  else nouveauCodeAdmin();
+}
+function nouveauCodeAdmin() {
+  const c = code_(16);
+  props().setProperty('ADMIN', hash_(c));
+  Logger.log('CODE ADMINISTRATEUR (à noter et garder secret) : ' + c);
+}
+
+/* ---------- Entrées ---------- */
+function doGet() { return json_({ ok: true, service: 'Umuti Hafi' }); }
+function doPost(e) {
+  let lock = null;
+  try {
+    const d = JSON.parse(e.postData.contents), a = String(d.a || '');
+    const R = [PUBLIC, PHARMA, ADMIN].find(g => Object.prototype.hasOwnProperty.call(g, a));
+    if (!R) stop_('Action inconnue.');
+    let moi = null;
+    if (R !== PUBLIC) moi = session_(d.jeton, R === ADMIN ? 'admin' : 'ph');
+    if (LECTURE.indexOf(a) < 0) { lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) stop_('Service occupé, réessayez.'); if (moi && moi.role === 'ph') moi = session_(d.jeton, 'ph'); }
+    const r = R[a](d, moi) || {};
+    if (lock) SpreadsheetApp.flush();
+    return json_(Object.assign({ ok: true }, r));
+  } catch (x) {
+    if (!x.public) console.error(x && x.stack || x);
+    return json_({ ok: false, err: x.public ? x.message : 'Erreur du service. Réessayez.', session: !!x.session });
+  } finally { if (lock) lock.releaseLock(); }
+}
+const LECTURE = ['accueil', 'chercher', 'suivi', 'login', 'moi', 'admin'];
+
+/* ---------- Outils ---------- */
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function stop_(m, s) { const e = new Error(m); e.public = true; e.session = s; throw e; }
+function hash_(c) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, props().getProperty('SECRET') + '|' + c, Utilities.Charset.UTF_8)); }
+function code_(n) {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid());
+  return b.slice(0, n).map(x => A[(x + 256) % 32]).join('').replace(/(.{4})(?=.)/g, '$1-');
+}
+function norme_(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/(.{4})(?=.)/g, '$1-'); }
+function signe_(p) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(p, props().getProperty('SECRET'))); }
+function jeton_(role, id, h) { const p = [role, id, Date.now() + 30 * JOUR, h.slice(0, 10)].join('.'); return p + '.' + signe_(p); }
+function session_(j, role) {
+  const x = String(j || '').split('.'), fin = () => stop_('Session terminée. Reconnectez-vous.', true);
+  if (x.length !== 5 || x[0] !== role || signe_(x.slice(0, 4).join('.')) !== x[4] || +x[2] < Date.now()) fin();
+  if (role === 'admin') { if ((props().getProperty('ADMIN') || '').slice(0, 10) !== x[3]) fin(); return { role: role }; }
+  const p = lis_('Pharmacies').find(q => q.id === x[1]);
+  if (!p || String(p.code_hash).slice(0, 10) !== x[3]) fin();
+  return { role: role, p: p };
+}
+const t_ = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max || 120);
+const n_ = (v, a, b, d) => { const x = Number(v); return v === '' || v == null || !isFinite(x) ? d : Math.min(b, Math.max(a, x)); };
+const ms_ = v => v instanceof Date ? v.getTime() : Number(v) || 0;
+const plat_ = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+function tel_(v, obligatoire) {
+  const s = t_(v, 25).replace(/[^\d+ ]/g, ''), k = s.replace(/\D/g, '').length;
+  if (!k && !obligatoire) return '';
+  if (k < 8 || k > 15) stop_('Numéro de téléphone invalide.');
+  return s;
+}
+function frein_(k, max) { const c = CacheService.getScriptCache(), n = Number(c.get(k) || 0) + 1; c.put(k, String(n), 60); if (n > max) stop_('Trop de demandes en ce moment. Réessayez dans une minute.'); }
+
+/* Le texte est écrit avec une apostrophe pour ne jamais devenir une formule. */
+const cell_ = v => typeof v === 'string' ? (v ? "'" + v : '') : v;
+const feuille_ = n => SpreadsheetApp.getActiveSpreadsheet().getSheetByName(n) || stop_('Base non installée : exécutez « installer ».');
+function lis_(n) {
+  const K = TABS[n], v = feuille_(n).getDataRange().getValues();
+  return v.slice(1).map((r, i) => { const o = { _r: i + 2 }; K.forEach((k, j) => { const x = r[j]; o[k] = typeof x === 'string' ? x.replace(/^'/, '') : x === undefined ? '' : x; }); return o; })
+    .filter(o => o[K[0]] !== '').map(o => { o[K[0]] = String(o[K[0]]); return o; });
+}
+function ecris_(n, o) { const K = TABS[n], f = feuille_(n); f.getRange(o._r || f.getLastRow() + 1, 1, 1, K.length).setValues([K.map(k => cell_(o[k] === undefined ? '' : o[k]))]); }
+function ajoute_(n, L) { if (!L.length) return; const K = TABS[n], f = feuille_(n); f.getRange(f.getLastRow() + 1, 1, L.length, K.length).setValues(L.map(o => K.map(k => cell_(o[k] === undefined ? '' : o[k])))); }
+function efface_(n, L) { const f = feuille_(n); L.map(o => o._r).sort((a, b) => b - a).forEach(r => f.deleteRow(r)); }
+const id_ = () => Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+
+function reglages_() { const o = Object.assign({}, DEFAUTS); lis_('Reglages').forEach(r => { if (r.cle in o) o[r.cle] = typeof DEFAUTS[r.cle] === 'number' ? Number(r.valeur) : String(r.valeur); }); return o; }
+const active_ = p => p.statut === 'active' && ms_(p.abonnement_fin) > Date.now();
+const nb_ = v => v === '' ? null : Number(v);
+const fiche_ = p => ({ id: p.id, n: String(p.nom), q: String(p.quartier), tel: String(p.telephone), wa: String(p.whatsapp), ad: String(p.adresse), ct: String(p.contact), o: nb_(p.ouvre), c: nb_(p.ferme), g: Number(p.garde) || 0, lat: nb_(p.lat), lng: nb_(p.lng) });
+const produits_ = () => lis_('Produits').map(p => ({ id: p.id, n: String(p.nom), a: String(p.marques), rx: Number(p.ordonnance) || 0 }));
+const vcat_ = () => props().getProperty('VCAT') || '0';
+const catalogueChange_ = () => props().setProperty('VCAT', String(Date.now()));
+/* Stock d'une pharmacie : {idProduit: [0 ou 1, date en ms]} */
+function stock_(ph) { const l = lis_('Stock').find(s => s.pharmacie === ph); return { l: l, d: l ? JSON.parse(l.donnees || '{}') : {} }; }
+function majStock_(ph, f) {
+  const s = stock_(ph); f(s.d); const j = JSON.stringify(s.d);
+  if (j.length > 49000) stop_('Stock trop volumineux : retirez des produits.');
+  ecris_('Stock', { _r: s.l && s.l._r, pharmacie: ph, donnees: j, maj: new Date() }); return s.d;
+}
+const dem_ = d => ({ id: d.id, no: Number(d.numero), ph: d.pharmacie, prs: JSON.parse(d.produits), t: ms_(d.envoyee), rep: d.reponses ? JSON.parse(d.reponses) : null, mot: String(d.mot), tr: ms_(d.repondue) });
+
+/* ---------- Public ---------- */
+const PUBLIC = {
+  accueil(d) {
+    const P = lis_('Pharmacies').filter(active_), g = reglages_(), v = vcat_();
+    return { v: v, prods: d.v === v ? null : produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai } };
+  },
+  chercher(d) {
+    const prs = (Array.isArray(d.prs) ? d.prs : []).slice(0, 15).map(String), lim = Date.now() - reglages_().fraicheur * HEURE, S = {};
+    lis_('Stock').forEach(s => S[s.pharmacie] = s.donnees);
+    let vieux = 0; const res = [];
+    lis_('Pharmacies').filter(active_).forEach(p => {
+      const st = JSON.parse(S[p.id] || '{}'), L = {}; let ok = 0, old = 0;
+      prs.forEach(i => { const x = st[i]; if (!x) return; if (x[1] < lim) { if (x[0]) old++; return; } L[i] = x; if (x[0]) ok++; });
+      if (ok) res.push(Object.assign(fiche_(p), { L: L })); else if (old) vieux++;
+    });
+    return { res: res, vieux: vieux };
+  },
+  demande(d) {
+    frein_('dem', 60);
+    const p = lis_('Pharmacies').find(q => q.id === String(d.ph)), cat = {}; if (!p || !active_(p)) stop_('Cette pharmacie n’est plus disponible.');
+    produits_().forEach(x => cat[x.id] = 1);
+    const prs = (Array.isArray(d.prs) ? d.prs : []).map(String).filter((x, i, a) => cat[x] && a.indexOf(x) === i).slice(0, 15); if (!prs.length) stop_('Choisissez au moins un produit.');
+    const D = lis_('Demandes'); efface_('Demandes', D.filter(x => ms_(x.envoyee) < Date.now() - 7 * JOUR));
+    if (D.filter(x => x.pharmacie === p.id && !x.reponses && ms_(x.envoyee) > Date.now() - JOUR).length >= 40) stop_('Cette pharmacie a trop de demandes en attente. Appelez-la.');
+    const no = Number(props().getProperty('NUM') || 100) + 1; props().setProperty('NUM', String(no));
+    const x = { id: Utilities.getUuid(), numero: no, pharmacie: p.id, produits: JSON.stringify(prs), envoyee: new Date() }; ecris_('Demandes', x);
+    return { d: Object.assign(dem_(Object.assign({ reponses: '', mot: '', repondue: '' }, x)), { n: String(p.nom), tel: String(p.telephone) }) };
+  },
+  suivi(d) {
+    const ids = (Array.isArray(d.ids) ? d.ids : []).slice(0, 30).map(String), P = {}; lis_('Pharmacies').forEach(p => P[p.id] = p);
+    return { L: lis_('Demandes').filter(x => ids.indexOf(x.id) >= 0).map(x => Object.assign(dem_(x), { n: P[x.pharmacie] ? String(P[x.pharmacie].nom) : 'Pharmacie', tel: P[x.pharmacie] ? String(P[x.pharmacie].telephone) : '' })) };
+  },
+  annuler(d) { efface_('Demandes', lis_('Demandes').filter(x => x.id === String(d.id))); },
+  signaler(d) {
+    frein_('sig', 20); const S = lis_('Signalements'), ph = String(d.ph), pr = String(d.pr);
+    if (S.length >= 500 || S.some(s => s.pharmacie === ph && s.produit === pr) || !lis_('Pharmacies').some(p => p.id === ph) || !produits_().some(p => p.id === pr)) return;
+    ecris_('Signalements', { id: id_(), pharmacie: ph, produit: pr, date: new Date() });
+  },
+  besoin(d) { frein_('bes', 20); const n = t_(d.n, 80), B = lis_('Besoins'); if (n.length < 3) stop_('Nom trop court.'); if (B.length < 500 && !B.some(b => plat_(b.nom) === plat_(n))) ecris_('Besoins', { id: id_(), nom: n, date: new Date() }); },
+  inscrire(d) {
+    frein_('ins', 10); const o = { nom: t_(d.n, 80), quartier: t_(d.q, 60), autorisation: t_(d.auth, 60) };
+    if (!o.nom || !o.quartier || !o.autorisation) stop_('Nom, quartier et numéro d’autorisation sont requis.');
+    const P = lis_('Pharmacies'); if (P.filter(p => p.statut === 'attente').length >= 100) stop_('Inscriptions momentanément fermées.');
+    if (P.some(p => plat_(p.autorisation) === plat_(o.autorisation))) stop_('Une pharmacie est déjà inscrite avec ce numéro d’autorisation.');
+    ecris_('Pharmacies', Object.assign(o, { id: id_(), telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), ouvre: 7, ferme: 20, garde: 0, statut: 'attente', cree_le: new Date() }));
+  },
+  login(d) {
+    const h = hash_(norme_(d.code));
+    if (h === props().getProperty('ADMIN')) return { role: 'admin', jeton: jeton_('admin', '0', h) };
+    const p = lis_('Pharmacies').find(q => q.code_hash && q.code_hash === h);
+    if (!p) { Utilities.sleep(1200); stop_('Code incorrect.'); }
+    return { role: 'ph', jeton: jeton_('ph', p.id, h) };
+  }
+};
+
+/* ---------- Pharmacie ---------- */
+const PHARMA = {
+  moi(d, m) {
+    const p = m.p, g = reglages_();
+    return { ph: Object.assign(fiche_(p), { visible: active_(p), statut: p.statut, fin: ms_(p.abonnement_fin) }), stock: stock_(p.id).d, dem: lis_('Demandes').filter(x => x.pharmacie === p.id && !x.reponses && ms_(x.envoyee) > Date.now() - JOUR).map(dem_), tarif: g.tarif, paiement: g.paiement, attente: lis_('Paiements').some(x => x.pharmacie === p.id && x.statut === 'attente') };
+  },
+  stock(d, m) {
+    const cat = {}; produits_().forEach(x => cat[x.id] = 1); const now = Date.now();
+    return { stock: majStock_(m.p.id, s => (Array.isArray(d.L) ? d.L : []).slice(0, 2000).forEach(x => { const i = String(x[0]); if (x[1] === null) delete s[i]; else if (cat[i]) s[i] = [x[1] ? 1 : 0, now]; })) };
+  },
+  confirmer(d, m) { const now = Date.now(); return { stock: majStock_(m.p.id, s => Object.keys(s).forEach(k => s[k][1] = now)) }; },
+  coord(d, m) {
+    const p = m.p; Object.assign(p, { telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), quartier: t_(d.q, 60) || p.quartier, ouvre: n_(d.o, 0, 24, 7), ferme: n_(d.c, 0, 24, 20), garde: d.g ? 1 : 0, lat: n_(d.lat, -90, 90, ''), lng: n_(d.lng, -180, 180, '') });
+    ecris_('Pharmacies', p);
+  },
+  repondre(d, m) {
+    const x = lis_('Demandes').find(q => q.id === String(d.id) && q.pharmacie === m.p.id); if (!x) stop_('Le patient a annulé cette demande.'); if (x.reponses) stop_('Demande déjà traitée.');
+    const prs = JSON.parse(x.produits), rep = (Array.isArray(d.rep) ? d.rep : []).map(v => v ? 1 : 0); if (rep.length !== prs.length) stop_('Répondez pour chaque produit.');
+    Object.assign(x, { reponses: JSON.stringify(rep), mot: t_(d.mot, 120), repondue: new Date() }); ecris_('Demandes', x);
+    const now = Date.now(); return { stock: majStock_(m.p.id, s => prs.forEach((i, k) => { if (rep[k] || s[i]) s[i] = [rep[k], now]; })) };
+  },
+  payer(d, m) {
+    const ref = t_(d.ref, 60); if (!ref) stop_('Indiquez la référence du paiement.'); if (lis_('Paiements').some(x => x.pharmacie === m.p.id && x.statut === 'attente')) stop_('Un paiement est déjà en attente.');
+    ecris_('Paiements', { id: id_(), pharmacie: m.p.id, mois: Math.round(n_(d.mois, 1, 12, 1)), reference: ref, date: new Date(), statut: 'attente' });
+  }
+};
+
+/* ---------- Administrateur ---------- */
+const ph_ = id => lis_('Pharmacies').find(p => p.id === String(id)) || stop_('Pharmacie introuvable.');
+function codePh_(p) { const c = code_(12); p.code_hash = hash_(c); ecris_('Pharmacies', p); return { code: c, tel: String(p.whatsapp || p.telephone), n: String(p.nom) }; }
+const ADMIN = {
+  admin() {
+    const D = lis_('Demandes');
+    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p) })), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), dem: D.length, rep: D.filter(x => x.reponses).length };
+  },
+  valider(d) { const p = ph_(d.id); if (p.statut !== 'attente') stop_('Pharmacie déjà validée.'); p.statut = 'active'; p.abonnement_fin = new Date(Date.now() + reglages_().essai * JOUR); return codePh_(p); },
+  nouveauCode(d) { return codePh_(ph_(d.id)); },
+  suspendre(d) { const p = ph_(d.id); if (p.statut === 'attente') stop_('Validez d’abord la pharmacie.'); p.statut = p.statut === 'active' ? 'suspendue' : 'active'; ecris_('Pharmacies', p); },
+  prolonger(d) { const p = ph_(d.id); p.abonnement_fin = new Date(Math.max(Date.now(), ms_(p.abonnement_fin)) + Math.round(n_(d.mois, 1, 12, 1)) * 30 * JOUR); ecris_('Pharmacies', p); },
+  supprimer(d) { const p = ph_(d.id); ['Stock', 'Demandes', 'Signalements', 'Paiements'].forEach(n => efface_(n, lis_(n).filter(x => x.pharmacie === p.id))); efface_('Pharmacies', [p]); },
+  paiement(d) { const x = lis_('Paiements').find(q => q.id === String(d.id) && q.statut === 'attente') || stop_('Paiement introuvable.'); if (d.oui) ADMIN.prolonger({ id: x.pharmacie, mois: x.mois }); x.statut = d.oui ? 'confirme' : 'refuse'; ecris_('Paiements', x); },
+  produits(d) {
+    const vus = {}; lis_('Produits').forEach(p => vus[plat_(p.nom)] = 1); const L = [];
+    (Array.isArray(d.L) ? d.L : []).slice(0, 3000).forEach(r => { const n = t_(r.n, 140), k = plat_(n); if (n.length < 2 || vus[k]) return; vus[k] = 1; L.push({ id: id_(), nom: n, marques: t_(r.a, 160), ordonnance: r.rx ? 1 : 0 }); });
+    ajoute_('Produits', L); catalogueChange_(); return { nb: L.length };
+  },
+  modifProduit(d) { const p = lis_('Produits').find(x => x.id === String(d.id)) || stop_('Produit introuvable.'); const n = t_(d.n, 140); if (n.length < 2) stop_('Nom trop court.'); Object.assign(p, { nom: n, marques: t_(d.a2, 160), ordonnance: d.rx ? 1 : 0 }); ecris_('Produits', p); catalogueChange_(); },
+  supprProduit(d) { efface_('Produits', lis_('Produits').filter(x => x.id === String(d.id))); catalogueChange_(); },
+  signalement(d) { const s = lis_('Signalements').find(x => x.id === String(d.id)); if (!s) return; if (d.rupture) majStock_(s.pharmacie, st => { if (st[s.produit]) st[s.produit] = [0, Date.now()]; }); efface_('Signalements', [s]); },
+  classerBesoin(d) { efface_('Besoins', lis_('Besoins').filter(b => b.id === String(d.id))); },
+  reglages(d) {
+    const o = { tarif: n_(d.tarif, 0, 1e9, 0), paiement: t_(d.paiement, 300), essai: Math.round(n_(d.essai, 1, 365, 90)), fraicheur: Math.round(n_(d.fraicheur, 1, 720, 72)), delai: Math.round(n_(d.delai, 1, 1440, 15)) }, R = lis_('Reglages');
+    Object.keys(o).forEach(k => { const r = R.find(x => x.cle === k); if (r) { r.valeur = o[k]; ecris_('Reglages', r); } else ecris_('Reglages', { cle: k, valeur: o[k] }); });
+  }
+};
