@@ -95,6 +95,7 @@ const LANGUES = [
 ["Fermer","Close","Funga","Ugara"],
 ["Annuler","Cancel","Ghairi","Reka"],
 ["Demander confirmation","Ask for confirmation","Omba uthibitisho","Saba ko bemeza"],
+["Déjà demandé : {0}","Already requested: {0}","Tayari imeombwa: {0}","Vyamaze gusabwa: {0}"],
 ["Confirmation demandée","Confirmation requested","Uthibitisho umeombwa","Wasavye ko bemeza"],
 // Mes demandes
 ["Mes demandes","My requests","Maombi yangu","Ivyo nasavye"],
