@@ -48,3 +48,7 @@ Le script lit chaque feuille une seule fois par appel, garde les données publiq
 ## Pharmacies de gros (version 16)
 
 À l'inscription, une pharmacie se déclare « de détail » ou « de gros » (colonne `type`). Une pharmacie de gros n'est jamais montrée aux patients. Une pharmacie de détail active cherche ses produits manquants dans « Espace pro > Grossistes », demande confirmation avec des quantités, et publie les besoins introuvables (feuille `Avis`, gardés 30 jours). Les grossistes voient ces besoins regroupés, sans le nom des officines, et ne voient pas le stock des autres grossistes.
+
+## Mouvement des produits (version 18, script 7)
+
+« Espace pro > Statistiques », réservé aux pharmacies dont l'accès est actif : demandes reçues, confirmées, refusées ou sans réponse, ruptures, durée de rupture, retours en stock, recherches des patients, avec un export Excel. La feuille `Mouvements` est créée automatiquement : une ligne par pharmacie et par mois, 13 mois gardés. Les ventes au comptoir ne sont pas suivies.
