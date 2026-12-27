@@ -1,7 +1,7 @@
 // Réseau d'abord, copie locale si la connexion manque.
 const PREFIX = 'umuti-hafi-';
-const CACHE = PREFIX + 'v20';
-const FILES = ['./', 'index.html', 'config.js', 'langues.js', 'jszip.min.js', 'qrcode.min.js', 'tnr-400.woff2', 'tnr-700.woff2', 'formulaire-produits.xlsx', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = PREFIX + 'v21';
+const FILES = ['./', 'index.html', 'config.js', 'langues.js', 'jszip.min.js', 'qrcode.min.js', 'tnr-400.woff2', 'tnr-700.woff2', 'formulaire-produits.xlsx', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
