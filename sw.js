@@ -1,6 +1,7 @@
 // Réseau d'abord, copie locale si la connexion manque.
+importScripts('config.js'); // donne APP_VERSION : le numéro n'est écrit qu'à cet endroit
 const PREFIX = 'umuti-hafi-';
-const CACHE = PREFIX + 'v23';
+const CACHE = PREFIX + 'v' + APP_VERSION;
 const FILES = ['./', 'index.html', 'config.js', 'langues.js', 'jszip.min.js', 'qrcode.min.js', 'tnr-400.woff2', 'tnr-700.woff2', 'formulaire-produits.xlsx', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
