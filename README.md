@@ -52,3 +52,10 @@ Le script lit chaque feuille une seule fois par appel, garde les données publiq
 ## Mouvement des produits (version 18, script 7)
 
 « Espace pro > Statistiques », réservé aux pharmacies dont l'accès est actif : demandes reçues, confirmées, refusées ou sans réponse, ruptures, durée de rupture, retours en stock, recherches des patients, avec un export Excel. La feuille `Mouvements` est créée automatiquement : une ligne par pharmacie et par mois, 13 mois gardés. Les ventes au comptoir ne sont pas suivies.
+
+## Partage, favoris, affiche et arrivages (version 19, script 8)
+
+- `?m=` ouvre une liste de produits, `?ph=` ouvre la fiche d'une pharmacie (« Envoyer la liste », « Partager », code QR).
+- « Mes pharmacies » : favoris gardés sur l'appareil.
+- « Coordonnées > Faire connaître ma pharmacie » : affiche A4 avec code QR (`qrcode.min.js`, licence MIT).
+- « Grossistes » : arrivages des 7 derniers jours, calculés avec la feuille `Mouvements`.

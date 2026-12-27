@@ -106,7 +106,7 @@ function fin_() {
   SpreadsheetApp.flush(); if (CHANGE) { versionNeuve_(); CHANGE = false; }
 }
 function verrou_(f) { const l = LockService.getScriptLock(); if (!l.tryLock(20000)) stop_('Service occupé, réessayez.'); try { neuf_(); return f(); } finally { try { fin_(); } finally { l.releaseLock(); } } }
-const LECTURE = ['accueil', 'chercher', 'suivi', 'login', 'moi', 'admin', 'annuaire', 'document', 'lot', 'piece', 'courrier', 'gros', 'stats'];
+const LECTURE = ['accueil', 'chercher', 'suivi', 'login', 'moi', 'admin', 'annuaire', 'document', 'lot', 'piece', 'courrier', 'gros', 'stats', 'arrivages'];
 
 /* ---------- Outils ---------- */
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -299,7 +299,7 @@ const PUBLIC = {
   },
   accueil_() {
     const P = lis_('Pharmacies').filter(publique_), g = reglages_(), v = vcat_();
-    return { api: 7, v: v, prods: produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
+    return { api: 8, v: v, prods: produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
   },
   annuaire() { return { L: PUBLIC.base_().ph }; },
   /* Données publiques prêtes à chercher : pharmacies visibles, disponibilités sans les lots, produits du catalogue. */
@@ -425,6 +425,18 @@ const PHARMA = {
       env: D.filter(x => x.demandeur === p.id && ms_(x.envoyee) > Date.now() - 7 * JOUR).map(x => Object.assign(dem_(x), { q: lisQ_(x), n: H[x.pharmacie] ? String(H[x.pharmacie].nom) : 'Pharmacie', tel: H[x.pharmacie] ? String(H[x.pharmacie].telephone) : '' })),
       avis: A.filter(x => x.pharmacie === p.id && C[x.produit]).map(x => { const tm = Number(x.toutes) || 0, I = tm ? Object.keys(C).filter(i => cle(i) === cle(x.produit)) : [x.produit]; return { id: x.id, pr: x.produit, tm: tm, q: Number(x.quantite) || 0, t: ms_(x.date), ou: G.ph.filter(h => I.some(i => { const s = (G.st[h.id] || {})[i]; return s && s[0] && s[1] >= lim; })).map(h => [h.n, h.tel]).slice(0, 5) }; })
     };
+  },
+  /* Arrivages : produits redevenus disponibles chez les grossistes depuis 7 jours, et toujours disponibles. */
+  arrivages(d, m) {
+    detail_(m);
+    return avecCache_('arr', () => {
+      const G = PUBLIC.base_(true), a = Date.now() - 7 * JOUR, frais = Date.now() - G.fr * HEURE, m0 = auj_().slice(0, 7), av = jour_(new Date(a)).slice(0, 7), R = {};
+      G.ph.forEach(h => lignesMouv_(h.id).filter(l => l.m === m0 || l.m === av).forEach(l => { const d = lisMouv_(l.r); Object.keys(d).forEach(i => {
+        const s = (G.st[h.id] || {})[i]; if (!s || !s[0] || s[1] < frais) return;
+        d[i][5].forEach(z => { const t = Math.floor(z / 2) * MIN; if (z % 2 === 0 || t < a) return; const o = R[i] = R[i] || { pr: i, t: 0, H: {} }; o.t = Math.max(o.t, t); o.H[h.id] = h.n; });
+      }); }));
+      return { L: Object.keys(R).map(i => ({ pr: i, t: R[i].t, ou: Object.keys(R[i].H).map(k => R[i].H[k]) })).sort((x, y) => y.t - x.t).slice(0, 100) };
+    });
   },
   /* Statistiques réservées aux abonnés, sur leur seule pharmacie. */
   stats(d, m) { if (!active_(m.p)) stop_('Les statistiques sont réservées aux abonnés. Renouvelez votre abonnement pour les consulter.'); const k = Number(d.per); return bilanMouv_(m.p.id, [1, 3, 12].indexOf(k) >= 0 ? k : 0); },
