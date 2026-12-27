@@ -6,13 +6,14 @@
  * Aucun code secret n'est écrit dans ce fichier : il peut rester public.
  */
 const TABS = {
-  Pharmacies: ['id', 'nom', 'quartier', 'autorisation', 'telephone', 'whatsapp', 'adresse', 'contact', 'ouvre', 'ferme', 'garde', 'lat', 'lng', 'statut', 'abonnement_fin', 'code_hash', 'cree_le', 'pharmacien', 'email', 'jours', 'ferme_jusqu', 'garde_fin', 'conformite_fin', 'valide_le', 'message', 'horaires', 'services', 'autres_services', 'num_statut', 'num_motif', 'retour_le'],
+  Pharmacies: ['id', 'nom', 'quartier', 'autorisation', 'telephone', 'whatsapp', 'adresse', 'contact', 'ouvre', 'ferme', 'garde', 'lat', 'lng', 'statut', 'abonnement_fin', 'code_hash', 'cree_le', 'pharmacien', 'email', 'jours', 'ferme_jusqu', 'garde_fin', 'conformite_fin', 'valide_le', 'message', 'horaires', 'services', 'autres_services', 'num_statut', 'num_motif', 'retour_le', 'type'],
   Documents: ['id', 'pharmacie', 'piece', 'fichier', 'nom', 'type', 'date', 'statut', 'motif'],
   Tendances: ['mois', 'donnees'],
   Journal: ['date', 'action', 'pharmacie', 'detail'],
   Stock: ['pharmacie', 'donnees', 'maj', 'suite2', 'suite3', 'suite4'],
   Produits: ['id', 'nom', 'marques', 'ordonnance', 'nom_commercial', 'dci', 'forme', 'dosage', 'conditionnement', 'statut', 'source', 'ajoute_le'],
-  Demandes: ['id', 'numero', 'pharmacie', 'produits', 'envoyee', 'reponses', 'mot', 'repondue'],
+  Demandes: ['id', 'numero', 'pharmacie', 'produits', 'envoyee', 'reponses', 'mot', 'repondue', 'demandeur', 'quantites'],
+  Avis: ['id', 'pharmacie', 'produit', 'toutes', 'quantite', 'date'],
   Signalements: ['id', 'pharmacie', 'produit', 'date'],
   Besoins: ['id', 'nom', 'date'],
   Paiements: ['id', 'pharmacie', 'mois', 'reference', 'date', 'statut'],
@@ -21,7 +22,7 @@ const TABS = {
 /* Copie du dernier catalogue supprimé, pour pouvoir le restaurer. */
 TABS.SauveProduits = TABS.Produits; TABS.SauveStock = TABS.Stock;
 // Pièces demandées, séparées par | ; une étoile finale = obligatoire. Modifiable dans Réglages.
-const DEFAUTS = { tarif: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: "La copie de l'accord d'ouverture du Ministre de la Santé Publique valide*|La copie de l'acte d'engagement du Promoteur*|La copie de l'acte d'engagement du pharmacien responsable ou du responsable technique*|La copie de l'autorisation d'exercer du pharmacien responsable*|La copie de l'inscription à l'Ordre National des Pharmaciens du Burundi*|La copie du Numéro d'immatriculation Fiscale (NIF) de la pharmacie*" };
+const DEFAUTS = { tarif: 0, tarif_gros: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: "La copie de l'accord d'ouverture du Ministre de la Santé Publique valide*|La copie de l'acte d'engagement du Promoteur*|La copie de l'acte d'engagement du pharmacien responsable ou du responsable technique*|La copie de l'autorisation d'exercer du pharmacien responsable*|La copie de l'inscription à l'Ordre National des Pharmaciens du Burundi*|La copie du Numéro d'immatriculation Fiscale (NIF) de la pharmacie*" };
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
 const JOUR = 864e5, HEURE = 36e5;
 /* Mémoire d'une exécution : chaque feuille et chaque propriété n'est lue qu'une fois par appel. */
@@ -102,7 +103,7 @@ function fin_() {
   SpreadsheetApp.flush(); if (CHANGE) { versionNeuve_(); CHANGE = false; }
 }
 function verrou_(f) { const l = LockService.getScriptLock(); if (!l.tryLock(20000)) stop_('Service occupé, réessayez.'); try { neuf_(); return f(); } finally { try { fin_(); } finally { l.releaseLock(); } } }
-const LECTURE = ['accueil', 'chercher', 'suivi', 'login', 'moi', 'admin', 'annuaire', 'document', 'lot', 'piece', 'courrier'];
+const LECTURE = ['accueil', 'chercher', 'suivi', 'login', 'moi', 'admin', 'annuaire', 'document', 'lot', 'piece', 'courrier', 'gros'];
 
 /* ---------- Outils ---------- */
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -142,6 +143,8 @@ const cell_ = v => typeof v === 'string' ? (v ? "'" + v : '') : v;
 const feuille_ = n => SpreadsheetApp.getActiveSpreadsheet().getSheetByName(n) || stop_('Base non installée : exécutez « installer ».');
 function lis_(n) {
   if (MEMO[n]) return MEMO[n];
+  /* Feuille ajoutée par une version récente : vide tant que personne ne l'a utilisée. */
+  if (n === 'Avis' && !SpreadsheetApp.getActiveSpreadsheet().getSheetByName(n)) return MEMO[n] = [];
   const K = TABS[n], v = feuille_(n).getDataRange().getValues();
   return MEMO[n] = v.slice(1).map((r, i) => { const o = { _r: i + 2 }; K.forEach((k, j) => { const x = r[j]; o[k] = typeof x === 'string' ? x.replace(/^'/, '') : x === undefined ? '' : x; }); return o; })
     .filter(o => o[K[0]] !== '').map(o => { if (!(o[K[0]] instanceof Date)) o[K[0]] = String(o[K[0]]); return o; });
@@ -201,7 +204,9 @@ function pratique_(p, d) {
   if (d.sv !== undefined) { p.services = SERVICES.filter(x => Array.isArray(d.sv) && d.sv.indexOf(x) >= 0).join(' | '); p.autres_services = t_(d.sa, 160); }
   return p;
 }
-const fiche_ = p => ({ id: p.id, n: String(p.nom), q: String(p.quartier), tel: String(p.telephone), wa: String(p.whatsapp), ad: String(p.adresse), ct: String(p.contact), o: nb_(p.ouvre), c: nb_(p.ferme), g: Number(p.garde) || 0, lat: nb_(p.lat), lng: nb_(p.lng), j: String(p.jours || '1234567'), fx: jour_(p.ferme_jusqu), gf: jour_(p.garde_fin), ve: jour_(p.valide_le), h: lisHor_(p), sv: String(p.services || '').split(' | ').filter(Boolean), sa: String(p.autres_services || '') });
+/* Pharmacie de gros : visible des seules pharmacies de détail, jamais des patients. */
+const gros_ = p => p.type === 'gros', publique_ = p => active_(p) && !gros_(p);
+const fiche_ = p => ({ id: p.id, ty: gros_(p) ? 1 : 0, n: String(p.nom), q: String(p.quartier), tel: String(p.telephone), wa: String(p.whatsapp), ad: String(p.adresse), ct: String(p.contact), o: nb_(p.ouvre), c: nb_(p.ferme), g: Number(p.garde) || 0, lat: nb_(p.lat), lng: nb_(p.lng), j: String(p.jours || '1234567'), fx: jour_(p.ferme_jusqu), gf: jour_(p.garde_fin), ve: jour_(p.valide_le), h: lisHor_(p), sv: String(p.services || '').split(' | ').filter(Boolean), sa: String(p.autres_services || '') });
 const pub_ = p => { const o = { id: p.id, n: String(p.nom), a: String(p.marques), rx: Number(p.ordonnance) || 0 }; if (p.nom_commercial) Object.assign(o, { c: String(p.nom_commercial), d: String(p.dci), f: String(p.forme), s: String(p.dosage), k: String(p.conditionnement) }); return o; };
 /* Catalogue public : les produits en attente de validation n'y figurent pas. */
 const produits_ = () => lis_('Produits').filter(p => p.statut !== 'attente').map(pub_);
@@ -239,15 +244,15 @@ const PUBLIC = {
     const o = avecCache_('acc', () => PUBLIC.accueil_()); return d.v === o.v ? Object.assign(o, { prods: null }) : o;
   },
   accueil_() {
-    const P = lis_('Pharmacies').filter(active_), g = reglages_(), v = vcat_();
-    return { api: 5, v: v, prods: produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
+    const P = lis_('Pharmacies').filter(publique_), g = reglages_(), v = vcat_();
+    return { api: 6, v: v, prods: produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
   },
   annuaire() { return { L: PUBLIC.base_().ph }; },
   /* Données publiques prêtes à chercher : pharmacies visibles, disponibilités sans les lots, produits du catalogue. */
-  base_() {
-    return avecCache_('base', () => {
+  base_(gros) {
+    return avecCache_(gros ? 'baseG' : 'base', () => {
       const cat = {}, S = {}, st = {}; produits_().forEach(p => cat[p.id] = 1); lis_('Stock').forEach(s => S[s.pharmacie] = s);
-      const P = lis_('Pharmacies').filter(active_); P.forEach(p => { const x = lisStock_(S[p.id]), o = st[p.id] = {}; Object.keys(x).forEach(i => { if (cat[i]) o[i] = [dispo_(x[i]), x[i][1]]; }); });
+      const P = lis_('Pharmacies').filter(gros ? p => active_(p) && gros_(p) : publique_); P.forEach(p => { const x = lisStock_(S[p.id]), o = st[p.id] = {}; Object.keys(x).forEach(i => { if (cat[i]) o[i] = [dispo_(x[i]), x[i][1]]; }); });
       return { ph: P.map(fiche_), st: st, fr: reglages_().fraicheur };
     });
   },
@@ -261,8 +266,9 @@ const PUBLIC = {
     (Array.isArray(d.L) ? d.L : []).slice(0, 15).forEach(x => { const i = String(x[0]); if (!cat[i]) return; const y = T[i] = T[i] || [0, 0]; y[0]++; if (!x[1]) y[1]++; });
     const j = JSON.stringify(T); if (j.length < 49000) ecris_('Tendances', { _r: l && l._r, mois: m, donnees: j });
   },
-  chercher(d) {
-    const prs = (Array.isArray(d.prs) ? d.prs : []).slice(0, 80).map(String), B = PUBLIC.base_(), lim = Date.now() - B.fr * HEURE;
+  chercher(d) { return PUBLIC.trouve_(d, false); },
+  trouve_(d, gros) {
+    const prs = (Array.isArray(d.prs) ? d.prs : []).slice(0, 80).map(String), B = PUBLIC.base_(gros), lim = Date.now() - B.fr * HEURE;
     let vieux = 0; const res = [];
     B.ph.forEach(p => {
       const st = B.st[p.id] || {}, L = {}; let ok = 0, old = 0;
@@ -273,7 +279,7 @@ const PUBLIC = {
   },
   demande(d) {
     frein_('dem', 60);
-    const p = lis_('Pharmacies').find(q => q.id === String(d.ph)), cat = {}; if (!p || !active_(p)) stop_('Cette pharmacie n’est plus disponible.');
+    const p = lis_('Pharmacies').find(q => q.id === String(d.ph)), cat = {}; if (!p || !publique_(p)) stop_('Cette pharmacie n’est plus disponible.');
     produits_().forEach(x => cat[x.id] = 1);
     const prs = (Array.isArray(d.prs) ? d.prs : []).map(String).filter((x, i, a) => cat[x] && a.indexOf(x) === i).slice(0, 15); if (!prs.length) stop_('Choisissez au moins un produit.');
     const D = lis_('Demandes'); efface_('Demandes', D.filter(x => ms_(x.envoyee) < Date.now() - 7 * JOUR));
@@ -300,8 +306,8 @@ const PUBLIC = {
     const P = lis_('Pharmacies'); if (P.filter(p => p.statut === 'attente').length >= 40) stop_('Inscriptions momentanément fermées.');
     if (P.some(p => plat_(p.autorisation) === plat_(o.autorisation))) stop_('Une pharmacie est déjà inscrite avec ce numéro. Contactez l’administrateur.');
     const c = code_(12), h = hash_(c);
-    ecris_('Pharmacies', pratique_(Object.assign(o, { id: id_(), code_hash: h, jours: '123456', telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), ouvre: 7, ferme: 20, garde: 0, statut: 'attente', cree_le: new Date() }), d));
-    note_('Inscription reçue', o, o.autorisation); mail_(reglages_().email, 'Nouvelle pharmacie à vérifier', o.nom + ', ' + o.quartier);
+    ecris_('Pharmacies', pratique_(Object.assign(o, { id: id_(), type: d.ty === 'gros' ? 'gros' : '', code_hash: h, jours: '123456', telephone: tel_(d.tel, 1), whatsapp: tel_(d.wa), adresse: t_(d.ad, 160), contact: t_(d.ct, 80), ouvre: 7, ferme: 20, garde: 0, statut: 'attente', cree_le: new Date() }), d));
+    note_('Inscription reçue', o, o.autorisation); mail_(reglages_().email, o.type ? 'Nouvelle pharmacie de gros à vérifier' : 'Nouvelle pharmacie à vérifier', o.nom + ', ' + o.quartier);
     return { code: c, jeton: jeton_('ph', o.id, h) };
   },
   login(d) {
@@ -314,6 +320,12 @@ const PUBLIC = {
 };
 
 /* ---------- Pharmacie ---------- */
+const detail_ = m => { if (gros_(m.p) || !active_(m.p)) stop_('Réservé aux pharmacies de détail dont l’accès est actif.'); };
+const qte_ = x => Math.round(n_(x, 0, 99999, 0)) || 0;
+const lisQ_ = x => x.quantites ? JSON.parse(x.quantites) : [];
+const tarif_ = (p, g) => gros_(p) && g.tarif_gros ? g.tarif_gros : g.tarif;
+/* Demande reçue : celle d'un patient reste anonyme, celle d'une pharmacie de détail donne ses coordonnées. */
+const demPro_ = x => { const o = dem_(x), h = x.demandeur && lis_('Pharmacies').find(p => p.id === x.demandeur); if (h) Object.assign(o, { q: lisQ_(x), de: { n: String(h.nom), q: String(h.quartier), tel: String(h.telephone), wa: String(h.whatsapp) } }); return o; };
 const PHARMA = {
   moi(d, m) {
     const p = m.p, g = reglages_(), C = { pieces: pieces_(), docs: docsPh_(p), message: String(p.message), retour: ms_(p.retour_le), num: { auth: String(p.autorisation), st: p.retour_le || p.num_statut === 'conforme' ? String(p.num_statut) : '', mo: p.retour_le ? String(p.num_motif) : '' } };
@@ -322,7 +334,43 @@ const PHARMA = {
     const m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
     C.tend = Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20);
     C.prod = tous_().filter(x => x.att && x.src === p.id);
-    return Object.assign(base, C, { ph: base.ph, stock: stock_(p.id).d, dem: lis_('Demandes').filter(x => x.pharmacie === p.id && !x.reponses && ms_(x.envoyee) > Date.now() - JOUR).map(dem_), tarif: g.tarif, paiement: g.paiement, attente: lis_('Paiements').some(x => x.pharmacie === p.id && x.statut === 'attente') });
+    return Object.assign(base, C, PHARMA.appro_(p), { ph: base.ph, stock: stock_(p.id).d, dem: lis_('Demandes').filter(x => x.pharmacie === p.id && !x.reponses && ms_(x.envoyee) > Date.now() - (x.demandeur ? 3 : 1) * JOUR).map(demPro_), tarif: tarif_(p, g), paiement: g.paiement, attente: lis_('Paiements').some(x => x.pharmacie === p.id && x.statut === 'attente') });
+  },
+  /* ---------- Approvisionnement : les pharmacies de détail cherchent chez les pharmacies de gros ---------- */
+  gros(d, m) { detail_(m); return PUBLIC.trouve_(d, true); },
+  demandeGros(d, m) {
+    detail_(m); const p = lis_('Pharmacies').find(q => q.id === String(d.ph)), cat = {}, prs = [], qt = []; if (!p || !active_(p) || !gros_(p)) stop_('Cette pharmacie n’est plus disponible.');
+    produits_().forEach(x => cat[x.id] = 1);
+    (Array.isArray(d.L) ? d.L : []).forEach(x => { const i = String(x[0]); if (cat[i] && prs.indexOf(i) < 0 && prs.length < 30) { prs.push(i); qt.push(qte_(x[1])); } }); if (!prs.length) stop_('Choisissez au moins un produit.');
+    efface_('Demandes', lis_('Demandes').filter(x => ms_(x.envoyee) < Date.now() - 7 * JOUR));
+    if (lis_('Demandes').filter(x => x.demandeur === m.p.id && !x.reponses).length >= 30) stop_('Trop de demandes en attente. Annulez-en ou appelez le grossiste.');
+    const no = Number(props().getProperty('NUM') || 100) + 1; props().setProperty('NUM', String(no));
+    ecris_('Demandes', { id: Utilities.getUuid(), numero: no, pharmacie: p.id, produits: JSON.stringify(prs), envoyee: new Date(), demandeur: m.p.id, quantites: JSON.stringify(qt) });
+    mail_(String(p.email), 'Demande d’une pharmacie de détail n° ' + no, m.p.nom + ', ' + m.p.quartier + ', attend votre réponse. Ouvrez l’application, Espace pro, Demandes.');
+  },
+  annulerGros(d, m) { efface_('Demandes', lis_('Demandes').filter(x => x.id === String(d.id) && x.demandeur === m.p.id)); },
+  /* Besoins publiés aux grossistes : [produit, quantité, toutes marques ?]. Gardés 30 jours. */
+  avis(d, m) {
+    detail_(m); assure_('Avis'); const cat = {}, now = new Date(); produits_().forEach(x => cat[x.id] = 1);
+    efface_('Avis', lis_('Avis').filter(x => ms_(x.date) < Date.now() - 30 * JOUR));
+    const A = lis_('Avis').filter(x => x.pharmacie === m.p.id), N = [];
+    (Array.isArray(d.L) ? d.L : []).slice(0, 50).forEach(x => { const i = String(x[0]), a = A.find(y => y.produit === i); if (!cat[i]) return; if (a) { Object.assign(a, { quantite: qte_(x[1]), toutes: x[2] ? 1 : 0, date: now }); ecris_('Avis', a); } else if (!N.some(y => y.produit === i)) N.push({ id: id_(), pharmacie: m.p.id, produit: i, toutes: x[2] ? 1 : 0, quantite: qte_(x[1]), date: now }); });
+    if (A.length + N.length > 100) stop_('100 besoins publiés au maximum. Retirez ceux qui sont réglés.');
+    ajoute_('Avis', N);
+  },
+  retirerAvis(d, m) { efface_('Avis', lis_('Avis').filter(x => x.id === String(d.id) && x.pharmacie === m.p.id)); },
+  appro_(p) {
+    const D = lis_('Demandes'), A = lis_('Avis').filter(x => ms_(x.date) > Date.now() - 30 * JOUR), C = {}, H = {}; produits_().forEach(x => C[x.id] = x); lis_('Pharmacies').forEach(x => H[x.id] = x);
+    const cle = i => { const x = C[i]; return x && x.d && x.s && x.f ? [x.d, x.s, x.f].map(y => plat_(y).replace(/\s/g, '')).join('|') : i; };
+    if (gros_(p)) {
+      const B = {}; A.forEach(x => { const o = H[x.pharmacie]; if (!C[x.produit] || !o || !active_(o)) return; const k = (Number(x.toutes) ? 't' : 'p') + (Number(x.toutes) ? cle(x.produit) : x.produit), b = B[k] = B[k] || { pr: x.produit, tm: Number(x.toutes) || 0, n: 0, q: 0, t: 0 }; b.n++; b.q += Number(x.quantite) || 0; b.t = Math.max(b.t, ms_(x.date)); });
+      return { bg: Object.keys(B).map(k => B[k]).sort((a, b) => b.n - a.n || b.t - a.t).slice(0, 200) };
+    }
+    const G = PUBLIC.base_(true), lim = Date.now() - G.fr * HEURE;
+    return {
+      env: D.filter(x => x.demandeur === p.id && ms_(x.envoyee) > Date.now() - 7 * JOUR).map(x => Object.assign(dem_(x), { q: lisQ_(x), n: H[x.pharmacie] ? String(H[x.pharmacie].nom) : 'Pharmacie', tel: H[x.pharmacie] ? String(H[x.pharmacie].telephone) : '' })),
+      avis: A.filter(x => x.pharmacie === p.id && C[x.produit]).map(x => { const tm = Number(x.toutes) || 0, I = tm ? Object.keys(C).filter(i => cle(i) === cle(x.produit)) : [x.produit]; return { id: x.id, pr: x.produit, tm: tm, q: Number(x.quantite) || 0, t: ms_(x.date), ou: G.ph.filter(h => I.some(i => { const s = (G.st[h.id] || {})[i]; return s && s[0] && s[1] >= lim; })).map(h => [h.n, h.tel]).slice(0, 5) }; })
+    };
   },
   piece(d, m) {
     const k = String(d.k), p = m.p, mime = String(d.mime); if (!pieces_().some(x => x.n === k)) stop_('Pièce inconnue.'); if (!TYPES[mime]) stop_('Formats acceptés : photo JPG ou PNG, ou PDF.');
@@ -377,9 +425,10 @@ const PHARMA = {
     ecris_('Pharmacies', p);
   },
   repondre(d, m) {
-    const x = lis_('Demandes').find(q => q.id === String(d.id) && q.pharmacie === m.p.id); if (!x) stop_('Le patient a annulé cette demande.'); if (x.reponses) stop_('Demande déjà traitée.');
+    const x = lis_('Demandes').find(q => q.id === String(d.id) && q.pharmacie === m.p.id); if (!x) stop_('Cette demande a été annulée.'); if (x.reponses) stop_('Demande déjà traitée.');
     const prs = JSON.parse(x.produits), rep = (Array.isArray(d.rep) ? d.rep : []).map(v => v ? 1 : 0); if (rep.length !== prs.length) stop_('Répondez pour chaque produit.');
     Object.assign(x, { reponses: JSON.stringify(rep), mot: t_(d.mot, 120), repondue: new Date() }); ecris_('Demandes', x);
+    if (x.demandeur) { const h = lis_('Pharmacies').find(p => p.id === x.demandeur); if (h) mail_(String(h.email), 'Réponse du grossiste, demande n° ' + x.numero, m.p.nom + ' a répondu. Ouvrez l’application, Espace pro, Grossistes.'); }
     const now = Date.now(); return { stock: majStock_(m.p.id, s => prs.forEach((i, k) => { if (rep[k] || s[i]) pose_(s, i, rep[k], now); })) };
   },
   payer(d, m) {
@@ -441,10 +490,11 @@ const ADMIN = {
     note_('Accès accordé', p, 'N° ' + p.autorisation); mail_(String(p.email), 'Votre accès est ouvert', 'Connectez-vous dans Espace pro avec le code reçu à l’inscription.');
     return { tel: String(p.whatsapp || p.telephone), n: String(p.nom) };
   },
+  changerType(d) { const p = ph_(d.id); p.type = gros_(p) ? '' : 'gros'; ecris_('Pharmacies', p); note_('Type modifié', p, gros_(p) ? 'pharmacie de gros' : 'pharmacie de détail'); },
   nouveauCode(d) { const p = ph_(d.id); note_('Nouveau code', p); return codePh_(p); },
   suspendre(d) { const p = ph_(d.id); if (p.statut === 'attente') stop_('Validez d’abord la pharmacie.'); p.statut = p.statut === 'active' ? 'suspendue' : 'active'; ecris_('Pharmacies', p); note_(p.statut === 'active' ? 'Réactivation' : 'Suspension', p); },
   prolonger(d) { const p = ph_(d.id); p.abonnement_fin = new Date(Math.max(Date.now(), ms_(p.abonnement_fin)) + Math.round(n_(d.mois, 1, 12, 1)) * 30 * JOUR); ecris_('Pharmacies', p); },
-  supprimer(d) { const p = ph_(d.id); lis_('Documents').filter(x => x.pharmacie === p.id).forEach(x => { try { DriveApp.getFileById(x.fichier).setTrashed(true); } catch (e) { console.error(e); } }); note_('Suppression', p, t_(d.motif, 200)); ['Stock', 'Documents', 'Demandes', 'Signalements', 'Paiements'].forEach(n => efface_(n, lis_(n).filter(x => x.pharmacie === p.id))); efface_('Pharmacies', [p]); },
+  supprimer(d) { const p = ph_(d.id); lis_('Documents').filter(x => x.pharmacie === p.id).forEach(x => { try { DriveApp.getFileById(x.fichier).setTrashed(true); } catch (e) { console.error(e); } }); note_('Suppression', p, t_(d.motif, 200)); ['Stock', 'Documents', 'Demandes', 'Signalements', 'Paiements', 'Avis'].forEach(n => efface_(n, lis_(n).filter(x => x.pharmacie === p.id || (x.demandeur && x.demandeur === p.id)))); efface_('Pharmacies', [p]); },
   paiement(d) { const x = lis_('Paiements').find(q => q.id === String(d.id) && q.statut === 'attente') || stop_('Paiement introuvable.'); if (d.oui) ADMIN.prolonger({ id: x.pharmacie, mois: x.mois }); x.statut = d.oui ? 'confirme' : 'refuse'; ecris_('Paiements', x); },
   produits(d) {
     const vus = {}, L = [], now = new Date(); lis_('Produits').forEach(p => { vus[p.nom_commercial ? cle5_(p) : plat_(p.nom)] = 1; });
@@ -500,7 +550,7 @@ const ADMIN = {
   signalement(d) { const s = lis_('Signalements').find(x => x.id === String(d.id)); if (!s) return; if (d.rupture) majStock_(s.pharmacie, st => { if (st[s.produit]) pose_(st, s.produit, 0, Date.now()); }); efface_('Signalements', [s]); },
   classerBesoin(d) { efface_('Besoins', lis_('Besoins').filter(b => b.id === String(d.id))); },
   reglages(d) {
-    const o = { tarif: n_(d.tarif, 0, 1e9, 0), paiement: t_(d.paiement, 300), essai: Math.round(n_(d.essai, 1, 365, 90)), fraicheur: Math.round(n_(d.fraicheur, 1, 720, 72)), delai: Math.round(n_(d.delai, 1, 1440, 15)), annonce: t_(d.annonce, 240), email: mel_(d.email), pieces: t_(d.pieces, 900) || DEFAUTS.pieces }, R = lis_('Reglages');
+    const o = { tarif: n_(d.tarif, 0, 1e9, 0), tarif_gros: n_(d.tarif_gros, 0, 1e9, 0), paiement: t_(d.paiement, 300), essai: Math.round(n_(d.essai, 1, 365, 90)), fraicheur: Math.round(n_(d.fraicheur, 1, 720, 72)), delai: Math.round(n_(d.delai, 1, 1440, 15)), annonce: t_(d.annonce, 240), email: mel_(d.email), pieces: t_(d.pieces, 900) || DEFAUTS.pieces }, R = lis_('Reglages');
     if (!o.pieces.split('|').some(x => /\*\s*$/.test(x))) stop_('Gardez au moins une pièce obligatoire (terminée par une étoile).');
     Object.keys(o).forEach(k => { const r = R.find(x => x.cle === k); if (r) { r.valeur = o[k]; ecris_('Reglages', r); } else ecris_('Reglages', { cle: k, valeur: o[k] }); });
   }

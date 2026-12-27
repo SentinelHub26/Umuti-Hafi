@@ -44,3 +44,7 @@ L'administrateur déclare chaque élément (numéro au registre et pièces) « C
 Le script lit chaque feuille une seule fois par appel, garde les données publiques en cache (5 minutes au plus, vidé à chaque changement) et renvoie l'état à jour avec la réponse. Les décisions et statuts sont enregistrés en arrière-plan et regroupés ; les e-mails partent dans un second appel.
 
 « Catalogue > Supprimer tout le catalogue » garde une copie dans `SauveProduits` et `SauveStock`, restaurable jusqu'à la suppression suivante. Une pharmacie peut vider son propre stock.
+
+## Pharmacies de gros (version 16)
+
+À l'inscription, une pharmacie se déclare « de détail » ou « de gros » (colonne `type`). Une pharmacie de gros n'est jamais montrée aux patients. Une pharmacie de détail active cherche ses produits manquants dans « Espace pro > Grossistes », demande confirmation avec des quantités, et publie les besoins introuvables (feuille `Avis`, gardés 30 jours). Les grossistes voient ces besoins regroupés, sans le nom des officines, et ne voient pas le stock des autres grossistes.
