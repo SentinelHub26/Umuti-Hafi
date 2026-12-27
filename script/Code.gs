@@ -26,7 +26,7 @@ TABS.SauveProduits = TABS.Produits; TABS.SauveStock = TABS.Stock;
 // Pièces demandées, séparées par | ; une étoile finale = obligatoire. Modifiable dans Réglages.
 const DEFAUTS = { tarif: 0, tarif_gros: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: "La copie de l'accord d'ouverture du Ministre de la Santé Publique valide*|La copie de l'acte d'engagement du Promoteur*|La copie de l'acte d'engagement du pharmacien responsable ou du responsable technique*|La copie de l'autorisation d'exercer du pharmacien responsable*|La copie de l'inscription à l'Ordre National des Pharmaciens du Burundi*|La copie du Numéro d'immatriculation Fiscale (NIF) de la pharmacie*" };
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
-const JOUR = 864e5, HEURE = 36e5;
+const API = 9, JOUR = 864e5, HEURE = 36e5;
 /* Mémoire d'une exécution : chaque feuille et chaque propriété n'est lue qu'une fois par appel. */
 let MEMO = {}, PROPS = null, CHANGE = false, MAILS = [], MOUV = {};
 const neuf_ = () => { MEMO = {}; PROPS = null; };
@@ -37,7 +37,7 @@ const cache_ = () => CacheService.getScriptCache();
 const versionNeuve_ = () => { const v = String(Date.now()) + Math.random(); cache_().put('VER', v, 21600); return v; };
 function gardeCache_(k, o) { try { const j = JSON.stringify(o), M = 90000 / 3, n = Math.ceil(j.length / M); if (n > 20) return; const L = {}; for (let i = 0; i < n; i++) L[k + '.' + i] = j.slice(i * M, (i + 1) * M); L[k] = String(n); cache_().putAll(L, 300); } catch (e) { console.error(e); } }
 function lisCache_(k) { const n = Number(cache_().get(k) || 0); if (!n) return null; const K = [...Array(n).keys()].map(i => k + '.' + i), L = cache_().getAll(K); return K.every(x => L[x]) ? JSON.parse(K.map(x => L[x]).join('')) : null; }
-function avecCache_(nom, f) { const k = (cache_().get('VER') || versionNeuve_()) + nom; let o = lisCache_(k); if (!o) { o = f(); gardeCache_(k, o); } return o; }
+function avecCache_(nom, f) { const k = (cache_().get('VER') || versionNeuve_()) + API + nom; let o = lisCache_(k); if (!o) { o = f(); gardeCache_(k, o); } return o; }
 /* Une modification faite à la main dans le Google Sheets vide aussi le cache. */
 function onEdit() { versionNeuve_(); }
 
@@ -245,8 +245,8 @@ function mouvements_() {
   const X = MOUV; MOUV = {};
   Object.keys(X).forEach(ph => {
     try {
-      assure_('Mouvements'); const m = auj_().slice(0, 7), L = lignesMouv_(ph), l = L[L.length - 1]; let d, r;
-      if (l && l.m === m) { d = lisMouv_(l.r); r = l.r; }
+      assure_('Mouvements'); const m = auj_().slice(0, 7), L = lignesMouv_(ph), ce = L.find(x => x.m === m), l = L.filter(x => x.m < m).pop(); let d, r;
+      if (ce) { d = lisMouv_(ce.r); r = ce.r; }
       else {
         /* Nouveau mois : les ruptures encore ouvertes sont reportées. Au-delà de 13 mois, la plus ancienne ligne est réutilisée. */
         d = {}; if (l) { const a = lisMouv_(l.r); Object.keys(a).forEach(i => { const E = a[i][5], z = E[E.length - 1]; if (z !== undefined && z % 2 === 0) d[i] = [0, 0, 0, 0, 0, [z]]; }); }
@@ -263,16 +263,20 @@ function bilanMouv_(ph, per) {
   const m0 = auj_().slice(0, 7), fin = per === 1 ? moisPlus_(m0, -1) : m0, deb = per === 3 ? moisPlus_(m0, -2) : per === 12 ? moisPlus_(m0, -11) : fin;
   const a = debutMois_(deb), b = Math.min(Date.now(), debutMois_(moisPlus_(fin, 1))), L = lignesMouv_(ph), st = stock_(ph).d, R = {}, E = {}, cat = {};
   const o = i => R[i] = R[i] || [i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; tous_().forEach(x => { if (!x.att || x.src === ph) cat[x.id] = 1; });
+  const lu = {}, lit = l => lu[l.r] = lu[l.r] || lisMouv_(l.r), K = {}, gros = gros_(ph_(ph));
+  /* Douze mois : [mois, demandé, confirmé, refusé, ruptures, retours], et demandes ou recherches par quartier sur la période. */
+  const M = [...Array(12).keys()].map(k => [moisPlus_(m0, k - 11), 0, 0, 0, 0, 0]);
+  L.forEach(l => { const g = M.find(x => x[0] === l.m); if (!g) return; const d = lit(l), t0 = debutMois_(l.m) / MIN; Object.keys(d).forEach(i => { const y = d[i]; if (!i.indexOf('q:')) { if (gros && l.m >= deb && l.m <= fin) K[i.slice(2)] = (K[i.slice(2)] || 0) + y[0]; return; } if (!cat[i]) return; for (let k = 0; k < 3; k++) g[k + 1] += y[k]; y[5].forEach(z => { if (Math.floor(z / 2) >= t0) g[z % 2 ? 5 : 4]++; }); }); });
   const av = L.filter(x => x.m < deb).pop(), D = L.filter(x => x.m >= deb && x.m <= fin); if (av && !D.some(x => x.m === deb)) D.unshift(av);
-  D.forEach(l => { const d = lisMouv_(l.r); Object.keys(d).forEach(i => { if (!cat[i]) return; const y = d[i]; if (l.m >= deb) for (let k = 0; k < 5; k++) if (y[k]) o(i)[k + 1] += y[k]; const e = E[i] = E[i] || []; y[5].forEach(z => { if (e.indexOf(z) < 0) e.push(z); }); }); });
+  D.forEach(l => { const d = lit(l); Object.keys(d).forEach(i => { if (!cat[i]) return; const y = d[i]; if (l.m >= deb) for (let k = 0; k < 5; k++) if (y[k]) o(i)[k + 1] += y[k]; const e = E[i] = E[i] || []; y[5].forEach(z => { if (e.indexOf(z) < 0) e.push(z); }); }); });
   Object.keys(E).forEach(i => {
     let t0 = 0; const dur = t => { const x = Math.min(t, b) - Math.max(t0, a); if (t0 && x > 0) o(i)[8] += Math.round(x / MIN); t0 = 0; };
     E[i].forEach(z => { const t = Math.floor(z / 2) * MIN, v = z % 2; if (t >= a && t < b) o(i)[v ? 7 : 6]++; if (v) dur(t); else t0 = t; });
     /* Rupture encore ouverte : jusqu'à la fin de la période, si le produit est toujours suivi et absent. */
     if (t0 && st[i] && !dispo_(st[i])) dur(b);
   });
-  lis_('Tendances').forEach(x => { if (x.mois < deb || x.mois > fin) return; const T = JSON.parse(x.donnees); Object.keys(T).forEach(i => { if (!cat[i] || !(st[i] || R[i])) return; o(i)[9] += T[i][0]; o(i)[10] += T[i][1]; }); });
-  return { per: per, depuis: L.length ? debutMois_(L[0].m) : 0, L: Object.keys(R).map(i => R[i]) };
+  lis_('Tendances').forEach(x => { if (x.mois < deb || x.mois > fin) return; const T = JSON.parse(x.donnees); Object.keys(T).forEach(i => { if (!gros && !i.indexOf('q:')) K[i.slice(2)] = (K[i.slice(2)] || 0) + T[i][0]; if (!cat[i] || !(st[i] || R[i])) return; o(i)[9] += T[i][0]; o(i)[10] += T[i][1]; }); });
+  return { per: per, depuis: L.length ? debutMois_(L[0].m) : 0, L: Object.keys(R).map(i => R[i]), M: M, K: Object.keys(K).map(q => [q, K[q]]).sort((x, y) => y[1] - x[1]).slice(0, 8) };
 }
 /* Un produit n'est disponible que s'il lui reste un lot non périmé (ou aucun lot enregistré). */
 const perime_ = L => !!(L && L.length) && L.every(x => x[1] && x[1] < auj_());
@@ -299,7 +303,7 @@ const PUBLIC = {
   },
   accueil_() {
     const P = lis_('Pharmacies').filter(publique_), g = reglages_(), v = vcat_();
-    return { api: 8, v: v, prods: produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
+    return { api: API, v: v, prods: produits_(), nb: P.length, quartiers: P.map(p => String(p.quartier)).filter((q, i, a) => q && a.indexOf(q) === i).sort(), cfg: { fraicheur: g.fraicheur, delai: g.delai, essai: g.essai, annonce: g.annonce, pieces: pieces_() } };
   },
   annuaire() { return { L: PUBLIC.base_().ph }; },
   /* Données publiques prêtes à chercher : pharmacies visibles, disponibilités sans les lots, produits du catalogue. */
@@ -318,6 +322,8 @@ const PUBLIC = {
     frein_('cpt', 60); const cat = {}; produits_().forEach(p => cat[p.id] = 1);
     const m = auj_().slice(0, 7), l = lis_('Tendances').find(x => x.mois === m), T = l ? JSON.parse(l.donnees) : {};
     (Array.isArray(d.L) ? d.L : []).slice(0, 15).forEach(x => { const i = String(x[0]); if (!cat[i]) return; const y = T[i] = T[i] || [0, 0]; y[0]++; if (!x[1]) y[1]++; });
+    /* Quartier choisi par le patient : un simple compteur, sans lien avec les produits. */
+    const q = t_(d.q, 60); if (q && Array.isArray(d.L) && d.L.length && PUBLIC.base_().ph.some(h => h.q === q)) { const y = T['q:' + q] = T['q:' + q] || [0, 0]; y[0]++; }
     const j = JSON.stringify(T); if (j.length < 49000) ecris_('Tendances', { _r: l && l._r, mois: m, donnees: j });
   },
   chercher(d) { return PUBLIC.trouve_(d, false); },
@@ -386,7 +392,7 @@ const PHARMA = {
     const base = { ph: Object.assign(fiche_(p), { visible: active_(p), statut: p.statut, fin: ms_(p.abonnement_fin), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p) }) };
     if (p.statut === 'attente') return Object.assign(base, C, { stock: {}, dem: [] });
     const m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
-    C.tend = Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20);
+    C.tend = Object.keys(Q).filter(i => i.indexOf('q:')).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20);
     C.prod = tous_().filter(x => x.att && x.src === p.id);
     return Object.assign(base, C, PHARMA.appro_(p), { ph: base.ph, stock: stock_(p.id).d, dem: lis_('Demandes').filter(x => x.pharmacie === p.id && !x.reponses && ms_(x.envoyee) > Date.now() - (x.demandeur ? 3 : 1) * JOUR).map(demPro_), tarif: tarif_(p, g), paiement: g.paiement, attente: lis_('Paiements').some(x => x.pharmacie === p.id && x.statut === 'attente') });
   },
@@ -399,7 +405,7 @@ const PHARMA = {
     efface_('Demandes', lis_('Demandes').filter(x => ms_(x.envoyee) < Date.now() - 7 * JOUR));
     if (lis_('Demandes').filter(x => x.demandeur === m.p.id && !x.reponses).length >= 30) stop_('Trop de demandes en attente. Annulez-en ou appelez le grossiste.');
     const no = Number(props().getProperty('NUM') || 100) + 1; props().setProperty('NUM', String(no));
-    ecris_('Demandes', { id: Utilities.getUuid(), numero: no, pharmacie: p.id, produits: JSON.stringify(prs), envoyee: new Date(), demandeur: m.p.id, quantites: JSON.stringify(qt) }); prs.forEach((i, k) => bouge_(p.id, i, y => { y[0]++; y[3] += qt[k]; }));
+    ecris_('Demandes', { id: Utilities.getUuid(), numero: no, pharmacie: p.id, produits: JSON.stringify(prs), envoyee: new Date(), demandeur: m.p.id, quantites: JSON.stringify(qt) }); prs.forEach((i, k) => bouge_(p.id, i, y => { y[0]++; y[3] += qt[k]; })); bouge_(p.id, 'q:' + t_(m.p.quartier, 60), y => y[0]++);
     mail_(String(p.email), 'Demande d’une pharmacie de détail n° ' + no, m.p.nom + ', ' + m.p.quartier + ', attend votre réponse. Ouvrez l’application, Espace pro, Demandes.');
   },
   annulerGros(d, m) { efface_('Demandes', lis_('Demandes').filter(x => x.id === String(d.id) && x.demandeur === m.p.id)); },
@@ -514,7 +520,7 @@ const ADMIN = {
   admin() {
     const D = lis_('Demandes'), DO = {}, m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
     lis_('Documents').forEach(x => { if (x.statut !== 'ancien') (DO[x.pharmacie] = DO[x.pharmacie] || []).push({ id: x.id, k: String(x.piece), nom: String(x.nom), type: String(x.type), t: ms_(x.date), st: x.statut, mo: String(x.motif), url: 'https://drive.google.com/file/d/' + x.fichier + '/view' }); });
-    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), num: { st: String(p.num_statut), mo: String(p.num_motif) }, retour: ms_(p.retour_le), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), prod: tous_().filter(x => x.att), sauv: JSON.parse(props().getProperty('SAUV') || 'null'), dem: D.length, rep: D.filter(x => x.reponses).length };
+    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), num: { st: String(p.num_statut), mo: String(p.num_motif) }, retour: ms_(p.retour_le), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).filter(i => i.indexOf('q:')).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), prod: tous_().filter(x => x.att), sauv: JSON.parse(props().getProperty('SAUV') || 'null'), dem: D.length, rep: D.filter(x => x.reponses).length };
   },
   document(d) {
     const x = lis_('Documents').find(q => q.id === String(d.id)) || stop_('Document introuvable.');

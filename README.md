@@ -59,3 +59,7 @@ Le script lit chaque feuille une seule fois par appel, garde les données publiq
 - « Mes pharmacies » : favoris gardés sur l'appareil.
 - « Coordonnées > Faire connaître ma pharmacie » : affiche A4 avec code QR (`qrcode.min.js`, licence MIT).
 - « Grossistes » : arrivages des 7 derniers jours, calculés avec la feuille `Mouvements`.
+
+## Graphiques des statistiques (version 20, script 9)
+
+Dessinés en SVG et HTML par l'application, sans bibliothèque : réponses, demandes et ruptures par mois (12 mois), produits les plus demandés, ruptures les plus longues, demandes ou recherches par quartier. Les compteurs de quartier utilisent des clés `q:` dans `Mouvements` et `Tendances`.
