@@ -128,7 +128,7 @@ function couleurs(){const c=get('fond','');show(`<h2>Couleur du fond</h2><p clas
 
 /* ---------- Installation ---------- */
 let invite=null;const installee=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true,
-majInst=()=>document.querySelectorAll('.inst').forEach(b=>b.hidden=installee()||!!S.pose||!(S.s||get('acces')||get('cherche')));
+majInst=()=>document.querySelectorAll('.inst').forEach(b=>b.hidden=installee()||!!S.pose||b.id!='inst'&&!(S.s||get('acces')||get('cherche')));
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;majInst()});
 addEventListener('appinstalled',()=>{invite=null;S.pose=true;majInst();say('Application installée. Ouvrez-la depuis son icône.')});
 function etapes(){const u=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(u)||/Macintosh/.test(u)&&navigator.maxTouchPoints>1,and=/Android/.test(u),
