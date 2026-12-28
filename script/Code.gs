@@ -19,6 +19,7 @@ const TABS = {
   Signalements: ['id', 'pharmacie', 'produit', 'date'],
   Besoins: ['id', 'nom', 'date'],
   Paiements: ['id', 'pharmacie', 'mois', 'reference', 'date', 'statut'],
+  Retours: ['id', 'date', 'profil', 'note', 'commentaire', 'langue', 'version', 'statut'],
   Reglages: ['cle', 'valeur']
 };
 /* Copie du dernier catalogue supprimé, pour pouvoir le restaurer. */
@@ -26,7 +27,7 @@ TABS.SauveProduits = TABS.Produits; TABS.SauveStock = TABS.Stock;
 // Pièces demandées, séparées par | ; une étoile finale = obligatoire. Modifiable dans Réglages.
 const DEFAUTS = { tarif: 0, tarif_gros: 0, paiement: '', essai: 90, fraicheur: 72, delai: 15, annonce: '', email: '', pieces: "La copie de l'accord d'ouverture du Ministre de la Santé Publique valide*|La copie de l'acte d'engagement du Promoteur*|La copie de l'acte d'engagement du pharmacien responsable ou du responsable technique*|La copie de l'autorisation d'exercer du pharmacien responsable*|La copie de l'inscription à l'Ordre National des Pharmaciens du Burundi*|La copie du Numéro d'immatriculation Fiscale (NIF) de la pharmacie*" };
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
-const API = 9, JOUR = 864e5, HEURE = 36e5;
+const API = 10, JOUR = 864e5, HEURE = 36e5;
 /* Mémoire d'une exécution : chaque feuille et chaque propriété n'est lue qu'une fois par appel. */
 let MEMO = {}, PROPS = null, CHANGE = false, MAILS = [], MOUV = {};
 const neuf_ = () => { MEMO = {}; PROPS = null; };
@@ -147,7 +148,7 @@ const feuille_ = n => SpreadsheetApp.getActiveSpreadsheet().getSheetByName(n) ||
 function lis_(n) {
   if (MEMO[n]) return MEMO[n];
   /* Feuille ajoutée par une version récente : vide tant que personne ne l'a utilisée. */
-  if ((n === 'Avis' || n === 'Mouvements') && !SpreadsheetApp.getActiveSpreadsheet().getSheetByName(n)) return MEMO[n] = [];
+  if ((n === 'Avis' || n === 'Mouvements' || n === 'Retours') && !SpreadsheetApp.getActiveSpreadsheet().getSheetByName(n)) return MEMO[n] = [];
   const K = TABS[n], v = feuille_(n).getDataRange().getValues();
   return MEMO[n] = v.slice(1).map((r, i) => { const o = { _r: i + 2 }; K.forEach((k, j) => { const x = r[j]; o[k] = typeof x === 'string' ? x.replace(/^'/, '') : x === undefined ? '' : x; }); return o; })
     .filter(o => o[K[0]] !== '').map(o => { if (!(o[K[0]] instanceof Date)) o[K[0]] = String(o[K[0]]); return o; });
@@ -360,6 +361,12 @@ const PUBLIC = {
     ecris_('Signalements', { id: id_(), pharmacie: ph, produit: pr, date: new Date() });
   },
   besoin(d) { frein_('bes', 20); const n = t_(d.n, 80), B = lis_('Besoins'); if (n.length < 3) stop_('Nom trop court.'); if (B.length < 500 && !B.some(b => plat_(b.nom) === plat_(n))) ecris_('Besoins', { id: id_(), nom: n, date: new Date() }); },
+  /* Avis sur l'application : anonyme, jamais relié à une pharmacie ni à une demande. */
+  retour(d) {
+    frein_('avis', 20); const n = String(d.note); if (['facile', 'moyen', 'difficile'].indexOf(n) < 0) stop_('Indiquez si l’application est facile à utiliser.');
+    if (lis_('Retours').length >= 5000) return; assure_('Retours');
+    ecris_('Retours', { id: id_(), date: new Date(), profil: ['pharmacie', 'grossiste', 'administrateur'].indexOf(d.profil) < 0 ? 'public' : d.profil, note: n, commentaire: t_(d.txt, 500), langue: t_(d.lg, 2), version: n_(d.ver, 0, 9999, 0), statut: '' });
+  },
   inscrire(d) {
     frein_('ins', 10); const o = { nom: t_(d.n, 80), quartier: t_(d.q, 60), autorisation: t_(d.auth, 60), pharmacien: t_(d.phn, 80), email: mel_(d.email) };
     if (!o.nom || !o.quartier || !o.autorisation || !o.pharmacien) stop_('Nom, quartier, numéro d’enregistrement et responsable sont requis.');
@@ -518,9 +525,9 @@ const ph_ = id => lis_('Pharmacies').find(p => p.id === String(id)) || stop_('Ph
 function codePh_(p) { const c = code_(12); p.code_hash = hash_(c); ecris_('Pharmacies', p); return { code: c, tel: String(p.whatsapp || p.telephone), n: String(p.nom) }; }
 const ADMIN = {
   admin() {
-    const D = lis_('Demandes'), DO = {}, m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
+    const R = lis_('Retours'), D = lis_('Demandes'), DO = {}, m0 = auj_().slice(0, 7), T = lis_('Tendances').find(x => x.mois === m0), Q = T ? JSON.parse(T.donnees) : {};
     lis_('Documents').forEach(x => { if (x.statut !== 'ancien') (DO[x.pharmacie] = DO[x.pharmacie] || []).push({ id: x.id, k: String(x.piece), nom: String(x.nom), type: String(x.type), t: ms_(x.date), st: x.statut, mo: String(x.motif), url: 'https://drive.google.com/file/d/' + x.fichier + '/view' }); });
-    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), num: { st: String(p.num_statut), mo: String(p.num_motif) }, retour: ms_(p.retour_le), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).filter(i => i.indexOf('q:')).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), prod: tous_().filter(x => x.att), sauv: JSON.parse(props().getProperty('SAUV') || 'null'), dem: D.length, rep: D.filter(x => x.reponses).length };
+    return { ph: lis_('Pharmacies').map(p => Object.assign(fiche_(p), { statut: p.statut, fin: ms_(p.abonnement_fin), auth: String(p.autorisation), visible: active_(p), phn: String(p.pharmacien), email: String(p.email), cf: jour_(p.conformite_fin), ok: conforme_(p), message: String(p.message), num: { st: String(p.num_statut), mo: String(p.num_motif) }, retour: ms_(p.retour_le), cree: ms_(p.cree_le), docs: DO[p.id] || [] })), tend: Object.keys(Q).filter(i => i.indexOf('q:')).map(i => [i, Q[i][0], Q[i][1]]).sort((a, b) => b[1] - a[1]).slice(0, 20), pays: lis_('Paiements').filter(x => x.statut === 'attente').map(x => ({ id: x.id, ph: x.pharmacie, mois: Number(x.mois), ref: String(x.reference), t: ms_(x.date) })), sig: lis_('Signalements').map(s => ({ id: s.id, ph: s.pharmacie, pr: s.produit, t: ms_(s.date) })), bes: lis_('Besoins').map(b => ({ id: b.id, n: String(b.nom) })), cfg: reglages_(), prod: tous_().filter(x => x.att), sauv: JSON.parse(props().getProperty('SAUV') || 'null'), dem: D.length, rep: D.filter(x => x.reponses).length, ret: { n: ['facile', 'moyen', 'difficile'].map(k => R.filter(x => x.note === k).length), L: R.filter(x => x.statut !== 'lu').slice(-100).reverse().map(x => ({ id: x.id, t: ms_(x.date), pf: String(x.profil), note: String(x.note), txt: String(x.commentaire), lg: String(x.langue) })) } };
   },
   document(d) {
     const x = lis_('Documents').find(q => q.id === String(d.id)) || stop_('Document introuvable.');
@@ -623,6 +630,7 @@ const ADMIN = {
     return { R: R.slice(0, 200) };
   },
   signalement(d) { const s = lis_('Signalements').find(x => x.id === String(d.id)); if (!s) return; if (d.rupture) majStock_(s.pharmacie, st => { if (st[s.produit]) pose_(st, s.produit, 0, Date.now()); }); efface_('Signalements', [s]); },
+  classerRetour(d) { const x = lis_('Retours').find(r => r.id === String(d.id)); if (x) { x.statut = 'lu'; ecris_('Retours', x); } },
   classerBesoin(d) { efface_('Besoins', lis_('Besoins').filter(b => b.id === String(d.id))); },
   reglages(d) {
     const o = { tarif: n_(d.tarif, 0, 1e9, 0), tarif_gros: n_(d.tarif_gros, 0, 1e9, 0), paiement: t_(d.paiement, 300), essai: Math.round(n_(d.essai, 1, 365, 90)), fraicheur: Math.round(n_(d.fraicheur, 1, 720, 72)), delai: Math.round(n_(d.delai, 1, 1440, 15)), annonce: t_(d.annonce, 240), email: mel_(d.email), pieces: t_(d.pieces, 900) || DEFAUTS.pieces }, R = lis_('Reglages');
