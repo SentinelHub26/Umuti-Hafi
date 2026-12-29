@@ -1,3 +1,5 @@
+> **L'application est maintenant en ligne sur https://umuti-hafi.pages.dev/ (Cloudflare Pages).** Les pages de ce dépôt ne font que rediriger. Le code de la version 29 reste dans l'historique : commit `cc34c06`.
+
 # Umuti Hafi (nom provisoire)
 
 Application pour trouver, au Burundi, la pharmacie où un médicament est disponible.
